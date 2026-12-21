@@ -12,4 +12,4 @@ jobs:
       - run: git clone --depth 1 --recursive https://github.com/riscv-software-src/riscv-tests tools/src/riscv-tests
       - run: node tests/build-riscv-tests.mjs
       - run: npx tsc -p .
-      - run: node --test tests/m1-*.test.ts
+      - run: node --test tests/m1-*.test.ts tests/ref-*.test.ts
