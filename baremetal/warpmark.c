@@ -30,6 +30,13 @@ static unsigned iteration(unsigned seed) {
 
 int main(void) {
   const int iters = 10;
+#ifdef FOREVER  /* benchmark variant: never halts, one line per 10 iterations */
+  for (unsigned round = 0;; round++) {
+    unsigned sum = 0;
+    for (int i = 0; i < iters; i++) sum ^= iteration((unsigned)i);
+    puts_("warpmark round "); putu(round); puts_(" checksum "); puthex(sum); puts_("\n");
+  }
+#endif
   unsigned sum = 0, i0 = rdinstret();
   for (int i = 0; i < iters; i++) sum ^= iteration((unsigned)i);
   unsigned di = rdinstret() - i0;
