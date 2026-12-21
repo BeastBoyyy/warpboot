@@ -14,6 +14,11 @@ export const EXPERIMENTS: Record<string, (w: string) => string> = {
     .replace('        FC_PAGE = pc >> 12u;', '        FC_PAGE = pc >> 12u;\n        FC_PPG = off >> 12u; ICL_TAG = NONE;')
     .replace('  let pg = off >> 12u;', '  let pg = off >> 12u;\n  if (pg == FC_PPG) { ICL_TAG = NONE; }')
     .replace('  TLB[0].lvl = 2u; TLB[1].lvl = 2u; FC_PAGE = NONE;\n', '  TLB[0].lvl = 2u; TLB[1].lvl = 2u; FC_PAGE = NONE; FC_PPG = NONE; ICL_TAG = NONE;\n'),
+  // Reverse of kept changes, for measuring them under Linux: TLB lookups never hit (every translation walks
+  // the page tables); the fetch cache never hits (every fetch translates and looks up its RAM page).
+  'no-tlb': (w) => w.replace('if ((e.lvl == 0u && (va >> 12u) == (e.va >> 12u)) || (e.lvl == 1u && (va >> 22u) == (e.va >> 22u))) {', 'if (false) {'),
+  'no-fetch-cache': (w) => w.replace('  if ((pc >> 12u) == FC_PAGE) {\n    inst = ram[FC_BASE', '  if (false) {\n    inst = ram[FC_BASE'),
+  'no-tlb-no-fetch-cache': (w) => EXPERIMENTS['no-fetch-cache'](EXPERIMENTS['no-tlb'](w)),
   // Upper bound only (incorrect): skip the per-step timer compare and interrupt check.
   'bound-no-irq-check': (w) => w
     .replace('let tip = chi > khi || (chi == khi && s_CYCLE_LO >= s_MTIMECMP_LO);', 'let tip = false;')

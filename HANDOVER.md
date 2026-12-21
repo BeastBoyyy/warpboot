@@ -12,10 +12,10 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 | M1 Reference interpreter | done: 83/83 riscv-tests (rv32ui/um/ua/mi/si, p env) |
 | M2 GPU core + differential | done: 83/83 on GPU; 1.024e8 random-program steps, 0 mismatches (bench/results/diff-random.log) |
 | M3 Bare metal on GPU | done: hello + warpmark on GPU, output and instret identical to the reference; page terminal shows it (bench/results/m3-baremetal.log) |
-| M4 Linux | waiting for the kernel build (Actions run 50882802565; run 50876373782 failed: Buildroot ignored the `_CUSTOM_` ISA symbols and built rv32i, fixed). Tests ready: `tests/m4-linux.test.ts`, `tests/m4-linux-diff.test.ts`, `bench/boot-ref.ts` |
-| M5 Interactive | test ready: `tests/m5-interactive.test.ts` (needs the kernel) |
-| M6 Many machines | bare metal done: copy-on-write RAM, wall view, 1,024 warpmark machines in the page (docs/media/wall-baremetal-1024.png); scaling CSV + SVG up to 4,096 (bench/results/scaling-nvidia-lovelace.*). Linux 1,024 pending |
-| M7 Snapshots | done on bare metal: GPU save/restore, page buttons + `?snapshot=`; determinism test (restored fresh page + fresh boot match console, state, RAM hash) — `tests/m7-snapshot.test.ts`, `tests/m7-page.test.ts`. Linux run (`GUEST=linux`) pending |
+| M4 Linux | done: Linux 6.12.123 + BusyBox (Buildroot 2026.11, musl) boots to `root@warpboot:~#` on the reference (47.0 M instr., bench/results/boot-ref.log) and on the GPU in 18.1 s with identical console 0x337fc37c (bench/results/m4-linux.log). Kernel from Actions run 50891639207 (50882802565 died: runner out of disk; fixed by freeing SDKs + Buildroot cache) |
+| M5 Interactive | done: `tests/m5-interactive.test.ts` passes in the real page (uname, ls, /proc/cpuinfo, hello, long pipe); docs/media/shell.png |
+| M6 Many machines | done: bare metal scaling CSV + SVG; Linux: 1,024 and 4,096 clones of a booted snapshot all run `hello` correctly (tests/m6-wall-linux.test.ts, bench/results/linux-wall.log); fresh-boot maximum 320 machines (6.2 MB each, 2 GiB pool binding; 400 → all HALT_OOM) |
+| M7 Snapshots | done: bare metal and Linux (`GUEST=linux`: 1.56 MB snapshot; A/B/C console 0xf0461e68, RAM 0x2063bb63, state equal; bench/results/m7-snapshot.log) |
 | M8 Performance | 12 C5 items measured, kept or dropped (bench/results/optimizations.md): private state, workgroup registers, fetch cache, TLB, pipelined readback kept; icache variants dropped; budget, IRQ-check bound measured. Linux-side TLB effect still to measure |
 | M9 Showcase / publish | prior art, THIRD_PARTY, header SVG, harness GIF, README draft, report draft (docs/report.md), publish.ps1, CITATION.cff, fetch-guest done; Linux numbers, hero GIF, quickstart-on-fresh-clone, publish run pending. CI green incl. GPU tests on SwiftShader |
 

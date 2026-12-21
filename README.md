@@ -120,11 +120,44 @@ tables that the program itself rewrites. Here it catches a planted MULHU bug amo
 
 ## Limits
 
-<!-- LIMITS -->
+Read these before the numbers.
+
+- **One machine is slow.** Linux boots to the shell in about 18 s on an RTX 4050 Laptop (about 2.6 M emulated
+  instructions per second); our own TypeScript interpreter does the same boot on the CPU in about 5 s, and
+  native-code emulators are far faster still. A GPU lane sees the full latency of every dependent step; the
+  design trades single-machine speed for running many machines.
+- **Fresh boots stop at ~320 machines on this GPU.** A Linux boot writes about 6.2 MB of private pages, and the
+  copy-on-write pool lives in one storage binding (about 2 GiB on this adapter). 400 machines booting at once
+  all run out of pool and halt (with a distinct code; nothing is corrupted). The 1,024- and 4,096-machine
+  Linux runs are *clones of one booted snapshot* (448 KiB of private pages each after running `hello`).
+- **Small machine.** RV32IMA only: no compressed (C) or floating-point (F/D) instructions, one hart per
+  machine (no SMP), 64 MiB RAM, console only (no disk, no network). PMP registers are stored but not enforced,
+  performance counters other than cycle/time/instret read as zero, A/D bits fault instead of being set by
+  hardware (Svade), no ASIDs.
+- **Guest time is not wall time.** The clock counts steps at a nominal 10 MHz, which makes runs deterministic,
+  but the guest's "seconds" pass at the emulator's speed.
+- **Tested on one machine.** Windows 11, NVIDIA RTX 4050 Laptop, Edge 159 and Playwright's Chromium 161
+  (Chrome, Firefox and Safari were not available on the test PC; Linux and macOS hosts are untested). The
+  CI runs the GPU tests on SwiftShader (software Vulkan) only. Playwright's bundled headless Chromium finds no
+  WebGPU adapter unless started with `--enable-unsafe-webgpu --use-angle=d3d11`.
+- **The reference is ours too.** The differential harness proves the GPU and the TypeScript reference agree;
+  a misreading of the RISC-V spec shared by both would not show up. ISA conformance rests on the 83 riscv-tests
+  (rv32ui/um/ua/mi/si) passing on both; the riscv-arch-test suite was not run.
+- **Snapshots are tied to the core.** A snapshot records raw state words; it restores only into a build with
+  the same state layout.
+- **Guest build host.** The kernel and userland were built only on GitHub Actions (ubuntu-24.04, ~1 h).
+- **No hosted demo yet.** The GitHub Pages build is prepared but deployed only once the repository is public.
 
 ## Roadmap
 
-<!-- ROADMAP -->
+- Split the copy-on-write pool across several storage bindings, so more than ~320 machines can boot Linux
+  from scratch on a 6 GB GPU (and all 1,024 on larger ones).
+- RV32C, so stock distributions' userlands run; then F/D.
+- virtio console/block over host rings; a shared file between host and guest.
+- Several harts per machine, one per lane of a workgroup (SMP Linux).
+- Run the riscv-arch-test suite; measure on AMD, Intel and Apple GPUs and in Firefox and Safari as their
+  WebGPU support lands.
+- Deploy the hosted demo (GitHub Pages) when the repository goes public.
 
 ## Prior work and credits
 
