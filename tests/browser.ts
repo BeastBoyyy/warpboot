@@ -7,7 +7,11 @@ import { stripTypeScriptTypes } from 'node:module';
 const ROOT = new URL('../', import.meta.url);
 export const ORIGIN = 'http://warpboot.localhost';
 // --use-angle=d3d11 is what gets the NVIDIA adapter instead of SwiftShader in headless Chromium on Windows.
-export const GPU_ARGS = ['--enable-unsafe-webgpu', '--use-angle=d3d11', '--disable-gpu-watchdog', ...(process.env.GPU_EXTRA_ARGS?.split(' ').filter(Boolean) ?? [])];
+// Elsewhere without a GPU (CI), WARPBOOT_SWIFTSHADER=1 selects Chromium's software Vulkan (SwiftShader).
+const PLATFORM_ARGS = process.env.WARPBOOT_SWIFTSHADER === '1'
+  ? ['--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader']
+  : process.platform === 'win32' ? ['--use-angle=d3d11'] : [];
+export const GPU_ARGS = ['--enable-unsafe-webgpu', ...PLATFORM_ARGS, '--disable-gpu-watchdog', ...(process.env.GPU_EXTRA_ARGS?.split(' ').filter(Boolean) ?? [])];
 
 const MIME: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm' };
 
