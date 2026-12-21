@@ -25,6 +25,7 @@ export const S = {
   RAM_BASE: 79,    // word offset of this machine's RAM inside the RAM buffer (GPU); 0 on the reference
   IO_BASE: 80,     // word offset of this machine's IO rings inside the IO buffer
   PMPCFG0: 81, PMPADDR0: 82,   // stored but not enforced (one PMP entry, G=0), enough for software that probes PMP
+  LAST_STEPS: 83,  // steps done by the last run() call (not architectural)
   WORDS: 96,       // stride per machine (room to grow without re-layout)
 } as const;
 
