@@ -88,10 +88,21 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
   machines on one GPU" is not claimed as new; no WebGPU/WGSL CPU emulator was found.
 - Bug found by the differential harness and fixed: the WGSL MMIO read used 0xffffffff as a "no device" sentinel,
   colliding with a real register value (mtimecmp). Now a separate flag.
+- Kernel CI: the runner ran out of disk in run 50882802565; the workflow now deletes unused SDKs (~25 GB) and
+  caches the Buildroot output (toolchain, rootfs, legal-info) keyed on its inputs.
+- Runner budget controller: proportional (shrinks at once to meet ~8 ms, grows <= 25%/frame), capped at 100k
+  steps, so a budget learned while the guest idles (WFI fast-forward) cannot make a busy dispatch long.
+- Wall F2 (type to all) is caught in the capture phase: xterm.js stops keydown propagation and would send
+  ESC O Q to the guest (the shell then swallowed the next character).
+- No paper, a technical report (docs/technical-report.md): see the last section of docs/prior-art.md (the
+  distinctions are combinations of known techniques; the search is not deep enough for novelty claims).
+- Fresh-boot limit: one RAM storage binding (~2 GiB on this adapter) holds base image + pool; 320 fresh Linux
+  boots fit (6.2 MB each). 1,024+ Linux machines are clones of build/guest/booted.snap. Splitting the pool over
+  several bindings is the roadmap item.
 
 ## Open problems
 
-none yet
+None blocking. Known limits are in the README "Limits" section.
 
 ## Waiting on the owner
 

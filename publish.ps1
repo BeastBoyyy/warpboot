@@ -13,6 +13,16 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+# True if the gh command succeeds. Its stderr must not stop the script: Windows PowerShell 5.1 turns a native
+# command's stderr into a terminating error under ErrorActionPreference=Stop.
+function Test-Gh([string[]]$argv) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  & gh @argv 2>&1 | Out-Null
+  $ok = $LASTEXITCODE -eq 0
+  $ErrorActionPreference = $old
+  return $ok
+}
+
 function Run($exe, [string[]]$argv) {
   & $exe @argv
   if ($LASTEXITCODE -ne 0) { throw "$exe $($argv -join ' ') failed ($LASTEXITCODE)" }
@@ -22,8 +32,7 @@ $owner = (gh api user --jq .login)
 $repo = "$owner/warpboot"
 
 # 1. Repository (private) and push.
-gh repo view $repo *> $null
-if ($LASTEXITCODE -ne 0) {
+if (-not (Test-Gh @("repo", "view", $repo))) {
   Run gh @("repo", "create", $repo, "--private", "--source", ".", "--remote", "origin", "--description", "A RISC-V Linux computer emulated in WebGPU compute shaders: boots Linux in a browser tab, runs thousands of machines on one GPU")
 }
 $vis = (gh repo view $repo --json visibility --jq .visibility)
@@ -69,8 +78,7 @@ WarpBoot $Tag
 Results, limits and how to reproduce them: README.md.
 "@
 $assets = @(Get-ChildItem build/release | ForEach-Object { $_.FullName })
-gh release view $Tag -R $repo *> $null
-if ($LASTEXITCODE -eq 0) {
+if (Test-Gh @("release", "view", $Tag, "-R", $repo)) {
   Run gh (@("release", "upload", $Tag, "-R", $repo, "--clobber") + $assets)
   Run gh @("release", "edit", $Tag, "-R", $repo, "--notes", $notes)
 } else {
