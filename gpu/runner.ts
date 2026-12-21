@@ -12,6 +12,7 @@ export class Runner {
   budget = 20_000;
   dispatches = 4;
   targetMs = 8;
+  maxBudget = 100_000;                // ~30-45 ms of busy work per dispatch on the RTX 4050 Laptop
   autotune = true;                    // off: fixed budget, so a run is a pure function of its input schedule
   pipeline = false;                   // on: the next batch is queued before this one's state is read back
   private inflight: Promise<Uint32Array> | null = null;
@@ -119,9 +120,12 @@ export class Runner {
     }
 
     if (!this.autotune) return;
+    // Proportional: shrink at once to the budget that would have met the target, grow by at most 25% a frame.
+    // Capped, because an idle guest (WFI fast-forward) makes steps look free: when it wakes up, a budget learned
+    // while idle must still fit in one dispatch (and stay far from the 2 s Windows GPU timeout).
     const per = this.lastFrameMs / this.dispatches;
-    if (per > this.targetMs * 1.5) this.budget = Math.max(1000, Math.floor(this.budget * 0.7));
-    else if (per < this.targetMs * 0.7) this.budget = Math.min(2_000_000, Math.floor(this.budget * 1.25));
+    const ideal = this.budget * this.targetMs / Math.max(per, 0.05);
+    this.budget = Math.round(Math.min(this.maxBudget, Math.max(1000, Math.min(ideal, this.budget * 1.25))));
   }
 
   private kick(): Promise<Uint32Array> {

@@ -1,6 +1,7 @@
 :root { color-scheme: dark; --bg: #0b0d10; --fg: #d7dde4; --dim: #7d8894; --accent: #6fd3a5; --bad: #ff7a7a; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 ui-monospace, Consolas, monospace; }
-header { display: flex; gap: 1rem; align-items: baseline; padding: .6rem 1rem; border-bottom: 1px solid #1c2128; }
+header { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: baseline; padding: .6rem 1rem; border-bottom: 1px solid #1c2128; }
+#snap { white-space: nowrap; }
 h1 { font-size: 1rem; margin: 0; color: var(--accent); }
 #status { color: var(--dim); }
 #status.bad { color: var(--bad); }

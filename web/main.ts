@@ -92,7 +92,7 @@ async function start() {
   }
   w.runner = runner;
   term.focus();
-  status.textContent = `WebGPU: ${gpuName} · ${wall ? `${wall} machines` : 'one machine'} running on the GPU`;
+  status.textContent = `WebGPU: ${gpuName} · ${wall ? `${wall} machines` : 'one machine'}`;
 
   let last = performance.now(), lastInstret = 0;
   const loop = async () => {
@@ -103,7 +103,7 @@ async function start() {
       if (draw) draw(now - last);
       else {
         const ir = instret(st);
-        stats.textContent = `${((ir - lastInstret) / ((now - last) / 1000) / 1e6).toFixed(1)} MIPS · guest time ${(cycles(st) / TIMEBASE_HZ).toFixed(2)} s · ${(ir / 1e6).toFixed(0)} M instructions · budget ${runner.budget}/dispatch`;
+        stats.textContent = `${((ir - lastInstret) / ((now - last) / 1000) / 1e6).toFixed(1)} MIPS · guest time ${(cycles(st) / TIMEBASE_HZ).toFixed(1)} s · ${(ir / 1e6).toFixed(0)} M instr.`;
         lastInstret = ir;
         if (st[S.HALT]) { status.textContent = `machine halted (0x${st[S.HALT].toString(16)})`; return; }
       }
