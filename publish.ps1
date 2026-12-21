@@ -45,6 +45,8 @@ foreach ($f in @("build/guest/Image", "build/guest/rootfs.cpio", "build/guest/gp
 # 3. Web build (the page plus the guest images it loads).
 Run npm @("ci")
 Run npm @("run", "build")
+# The page needs only the Image, the ELFs and the snapshot; sources and debug files stay out of the web zip.
+Remove-Item dist/gpl-sources.tar.gz, dist/vmlinux, dist/rootfs.cpio, dist/linux.config, dist/hello, dist/SHA256SUMS -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force build/release | Out-Null
 Remove-Item build/release/* -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path dist/* -DestinationPath build/release/warpboot-web.zip -Force
