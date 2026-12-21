@@ -14,7 +14,13 @@ interpreter of the same machine is run in lockstep with the GPU by a differentia
 complete machine state every chunk and bisects any difference to the first diverging instruction. This report
 describes the design, how it is verified, what it costs, and where it stops.
 
-<!-- REPORT-ABSTRACT-NUMBERS -->
+On an RTX 4050 Laptop GPU, one emulated machine boots Linux to the shell in 18.2 s (46.7 M instructions,
+2.6 MIPS), with console output identical to the reference. 320 machines boot Linux from scratch concurrently in
+24 s before the copy-on-write pool (one ~2 GiB storage binding) is exhausted; 4,096 machines cloned from a booted
+snapshot run a program concurrently. Bare-metal throughput reaches 7.6-8.2 G steps/s at 16,384 machines when
+machines run the same code, about 10x less when every machine runs different code. The differential harness
+compared GPU and reference over 1.42 x 10^9 steps (random programs, including live page-table changes, and a
+Linux boot with shell input) with no mismatch.
 
 ## 1. Why a GPU is the wrong shape, and what to do about it
 
@@ -102,7 +108,12 @@ input script (bytes typed at fixed frames), and compares against (a) a fresh bro
 snapshot and plays the same script and (b) a fresh page that boots from scratch with the same schedule: the
 console, all state words and the RAM hash must be identical.
 
-<!-- REPORT-DIFF-TOTAL -->
+**Totals.** `node bench/diff-total.ts` on the final core (`bench/results/diff-total.md`): 8 batches of random
+programs (1,024 machines without and with paging, 512 machines copy-on-write without and with paging; 8.19 x 10^8
+steps) plus one machine booting Linux and running a typed script of shell commands for 600 chunks of 10^6 steps
+(6 x 10^8 steps, prompt reached in chunk 46): **1,419,200,000 steps, 0 mismatches.** The Linux snapshot variant
+of the determinism test passes as well (1.56 MB snapshot; console 0xf0461e68 and RAM hash 0x2063bb63 equal in
+all three pages).
 
 ## 5. Performance
 
@@ -114,7 +125,19 @@ A single GPU lane sees the full latency of every dependent operation; this is th
 
 ### 5.2 Many machines
 
-<!-- REPORT-SCALING -->
+`node bench/scaling.ts` measures aggregate steps per second for 1 to 16,384 machines (1.5 s after a 0.5 s
+warm-up, budget 4,000 steps x 10 dispatches per submission):
+
+| Machines | 1 | 16 | 64 | 256 | 1,024 | 4,096 | 16,384 |
+|---|---|---|---|---|---|---|---|
+| identical random program (M steps/s) | 2.87 | 43.8 | 162 | 648 | 2,610 | 7,545 | 8,163 |
+| different random program per machine | 2.86 | 7.4 | 17.3 | 64.1 | 245 | 864 | 1,135 |
+| warpmark, shared copy-on-write image | 3.00 | 44.7 | 159 | 635 | 2,543 | 7,030 | 7,631 |
+
+Scaling is close to linear up to 1,024 machines (32 warps of 32 lanes cannot fill 20 SMs; 1,024 machines are
+still latency-bound) and flattens between 4,096 and 16,384, when the SMs are full. With a different program on
+every lane, a warp executes the union of its lanes' paths and throughput drops by about 10x; machines that run
+the same code (as Linux clones mostly do) keep the GPU's lanes together.
 
 ### 5.3 What helped and what did not
 
@@ -126,7 +149,7 @@ Each change was measured before and after and kept only if it helped (`bench/res
 | Registers in workgroup memory instead of a private array | +8% (1 machine), +3-4% (1,024), +10% on divergent programs | yes |
 | Fetch cache (last fetch page) | +8-30% bare metal (1 to 256 machines) | yes |
 | Pipelined readback (next batch queued before reading this one) | +3-7% | yes |
-| One-entry fetch and data TLBs, store-snooped | small cost on bare metal; the gain is under Sv32 (§6) | yes |
+| One-entry fetch and data TLBs, store-snooped | 4-10% cost on bare metal; with the fetch cache 1.82x on the Linux boot (§6) | yes |
 | Fixed large budgets instead of ~8 ms auto-tuning | up to +8% throughput, but long dispatches stall the page | auto-tune kept |
 | 16-entry instruction-word cache in private memory | slower | no |
 | Instruction line buffer in workgroup memory | slower (fetches already hit L1) | no |
@@ -135,7 +158,35 @@ Each change was measured before and after and kept only if it helped (`bench/res
 
 ## 6. Linux
 
-<!-- REPORT-LINUX -->
+**Guest.** Linux 6.12.123 (allnoconfig plus a fragment: rv32, MMU, no FPU, no compressed instructions, 8250
+UART, SBI console and timer, PLIC, initramfs built in) and a BusyBox 1.38.0 userland on musl, built by Buildroot
+2026.11 on a GitHub Actions runner (`kernel/build.sh`). The kernel is entered in S-mode with a generated device
+tree; no firmware runs.
+
+**Boot.** From reset to the shell prompt takes 47.0 M instructions on the reference (5.6 s on the CPU, 8.4 MIPS)
+and 46.7 M on the GPU (18.2 s, 2.57 MIPS; the GPU stops at a frame boundary after the prompt appears, hence the
+small difference). The console text up to the prompt is identical (hash 0x337fc37c). In the page, a tab reaches
+the prompt in 23-25 s including download and shader compilation, in Edge 159 and Chromium 161.
+
+**Interactive use.** `tests/m5-interactive.test.ts` types into the real page through xterm.js: `uname -a`,
+`ls /`, `cat /proc/cpuinfo` (reports `rv32ima_zicntr_zicsr_zifencei`, `sv32`), a C program compiled for the
+guest (`hello`: counts primes), and a 300-character pipeline through `wc -c` with no dropped character.
+
+**Address translation pays.** `node bench/linux-boot-ab.ts` boots Linux with the caches turned off one by one:
+
+| Variant | Boot to prompt | MIPS |
+|---|---|---|
+| TLB + fetch cache (current) | 16.97-17.12 s | 2.73-2.76 |
+| no TLB | 18.40-18.51 s | 2.52-2.54 |
+| no fetch cache | 21.19-21.54 s | 2.17-2.21 |
+| neither | 30.76-31.02 s | 1.51-1.52 |
+
+**Many Linux machines.** Booting from scratch, every machine writes about 6.2 MB of private pages (kernel data,
+page cache of the unpacked initramfs, page tables). 64, 256 and 320 machines all reach the shell in 24 s of
+wall time, barely more than one machine needs, because the GPU was mostly idle with one machine. At 400
+machines the pool runs out before any machine reaches the prompt, and all halt with the out-of-pool code (they
+consume memory in lockstep). Starting from a snapshot taken at the prompt, each clone needs only the pages it
+writes: 448 KiB after running `hello`, so 1,024 and 4,096 clones fit (`bench/results/linux-wall.log`).
 
 ## 7. Related work
 
@@ -150,7 +201,16 @@ against a reference, including under live page-table changes.
 
 ## 8. Limits
 
-<!-- REPORT-LIMITS -->
+- A single machine is slow (2.6 MIPS under Linux): a GPU lane exposes the full latency of every dependent
+  step. The design pays off only with many machines.
+- Fresh Linux boots are limited by the copy-on-write pool, which lives in one storage binding (about 2 GiB on
+  this adapter): 320 machines on this GPU. Splitting the pool over several bindings is the obvious next step.
+- RV32IMA only (no C, F, D), one hart per machine, console only; PMP not enforced; Svade instead of hardware
+  A/D updates; no ASIDs. Guest time is counted in steps, so the guest clock runs at emulation speed.
+- Measured on one GPU (NVIDIA RTX 4050 Laptop) and in Chromium-based browsers on Windows; other GPUs, Firefox,
+  Safari and other host systems are untested. CI covers the GPU tests only on SwiftShader.
+- The reference interpreter was written by us as well; the differential harness cannot catch a misreading of
+  the specification that both share. The riscv-arch-test suite was not run.
 
 ## 9. Reproducing
 

@@ -13,8 +13,10 @@ Everything here is free, open source, and was downloaded anonymously (no account
 | Component | Version | Licence | Obtained from |
 |---|---|---|---|
 | Linux kernel | 6.12.123 | GPL-2.0-only | https://cdn.kernel.org (tarball) |
-| BusyBox | as pinned by Buildroot 2026.11 | GPL-2.0-only | downloaded by Buildroot |
-| musl libc | as pinned by Buildroot 2026.11 | MIT | downloaded by Buildroot |
+| BusyBox | 1.38.0 | GPL-2.0-only | downloaded by Buildroot |
+| musl libc | 1.2.6 | MIT | downloaded by Buildroot |
+| GCC runtime (libgcc, linked into the userland) | 15.3.0 | GPL-3.0 with the GCC Runtime Library Exception | downloaded by Buildroot (toolchain) |
+| Linux kernel headers (used to build musl) | 6.12.120 | GPL-2.0-only with the syscall note | downloaded by Buildroot |
 | Buildroot (build system, its skeleton files) | 2026.11 | GPL-2.0-or-later | https://buildroot.org/downloads/ |
 
 The corresponding source for these binaries (Buildroot `make legal-info` output with every package's source

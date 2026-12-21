@@ -59,3 +59,7 @@
 2026-12-21T19:46:28.223Z	base	machines=1	instructions=2870914	ms=1255	MIPS=2.29	budget=23925
 2026-12-21T19:46:28.223Z	base	machines=64	instructions=183738496	ms=1074	MIPS=171.08	budget=20000
 2026-12-21T19:46:28.223Z	base	machines=256	instructions=734953984	ms=1066	MIPS=689.39	budget=20000
+2026-12-21T22:03:48.364Z	clean	machines=1	instructions=2870914	ms=1194	MIPS=2.41	budget=34335
+2026-12-21T22:03:48.364Z	clean	machines=64	instructions=183738496	ms=998	MIPS=184.09	budget=31248
+2026-12-21T22:03:48.364Z	clean	machines=256	instructions=734953984	ms=987	MIPS=745.01	budget=30864
+2026-12-21T22:03:48.364Z	clean	machines=1024	instructions=2939815936	ms=1011	MIPS=2907.54	budget=29971

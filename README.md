@@ -10,7 +10,9 @@
 **WarpBoot is a RISC-V computer emulated entirely in WebGPU compute shaders: it boots a real Linux kernel to
 an interactive shell in a browser tab, and runs thousands of independent machines on one GPU.**
 
-<!-- HERO -->
+<p align="center"><img src="docs/media/hero.gif" alt="Linux booting to a shell on the GPU in a browser tab, then 1,024 Linux machines answering hello" width="880"></p>
+<p align="center"><sub>Real time, not sped up: one machine boots Linux 6.12 to a shell on the GPU (Edge/Chromium, RTX 4050 Laptop),
+then 1,024 machines cloned from a booted snapshot all get <code>hello</code> typed to them at once (F2). Full-quality MP4 in the release.</sub></p>
 
 A GPU is the wrong shape for an emulator. An interpreter is one long chain of dependent, branchy steps; a GPU
 wants thousands of identical, independent threads and punishes divergence, has no 64-bit integers in WGSL, no
@@ -33,10 +35,20 @@ npm run fetch-guest          # downloads the Linux image (kernel + BusyBox initr
 npm run dev                  # opens http://localhost:5173
 ```
 
-<!-- QUICKSTART-NOTES -->
+The page boots Linux on the GPU (about 18 s to the shell on an RTX 4050 Laptop) and then is an ordinary
+terminal. **Save snapshot** / **Load snapshot** store and restore the whole machine. If the status line says no
+WebGPU adapter was found, the browser has WebGPU off or the GPU is blocklisted (in Chromium, `chrome://gpu`).
 
-Other pages: `?wall=1024&elf=./warpmark-loop.elf&ram=1` (1,024 bare-metal machines), `harness.html?plant=mulhu`
-(the differential harness catching a planted bug), `?elf=./hello.elf&ram=1` (bare metal, no kernel needed).
+Other pages:
+
+- `?wall=1024&snapshot=./booted.snap`: 1,024 Linux machines cloned from a booted snapshot; click a cell to talk
+  to that machine, press F2 to type to all of them.
+- `?wall=1024&elf=./warpmark-loop.elf&ram=1`: 1,024 bare-metal machines running our benchmark.
+- `harness.html?plant=mulhu`: the differential harness catching a planted bug.
+- `?elf=./hello.elf&ram=1`: bare metal, no kernel needed.
+
+A hosted copy (GitHub Pages) is prepared in `.github/workflows/pages.yml`; it goes live when the repository is
+made public.
 
 Tests: `npx playwright install chromium`, then `npm test` (GPU tests open headless Chromium on the real GPU).
 Building the guest from source (Buildroot + Linux, ~1 h on a GitHub runner): `kernel/build.sh` (Linux host) or
@@ -116,7 +128,82 @@ tables that the program itself rewrites. Here it catches a planted MULHU bug amo
 
 ## Results
 
-<!-- RESULTS -->
+All numbers below come from the scripts named with them, rerun from a clean build on 2026-12-21
+([bench/results/clean-rerun.md](bench/results/clean-rerun.md)). Hardware: NVIDIA GeForce RTX 4050 Laptop GPU
+(6 GB, driver 621.14), Intel Core i5-13450HX, Windows 11, Chromium 161 headless unless stated.
+
+**Linux on one machine** (`node bench/boot-ref.ts`, `node --test tests/m4-linux.test.ts`): from reset to the
+`root@warpboot:~#` prompt.
+
+| | Reference interpreter (TypeScript, CPU, Node 24) | WarpBoot (WGSL, GPU) |
+|---|---|---|
+| Instructions to the prompt | 47.0 M | 46.7 M |
+| Wall time | 5.6 s | 18.2 s |
+| Emulated MIPS | 8.4 | 2.57 |
+| Console up to the prompt | hash 0x337fc37c | hash 0x337fc37c (identical) |
+
+In the page, from opening the tab (including download and shader compilation, ~4 s) to the prompt takes 23-25 s
+(browser matrix below). Without the TLB and fetch cache the same GPU boot takes 30.9 s
+([optimizations](bench/results/optimizations.md#under-linux-tlb-and-fetch-cache)).
+
+**Many Linux machines** (`node bench/linux-wall.ts boot|clones N`, page `?wall=N`; `node --test tests/m6-wall-linux.test.ts`):
+
+| Machines | Workload | Outcome | Time | Private RAM per machine | Aggregate MIPS (status line at the end) |
+|---|---|---|---|---|---|
+| 64 / 256 / 320 | boot Linux from scratch, all at once | all reach the shell | 24 s | 6.2 MB | 116 / 460 / 570 |
+| 400 | boot Linux from scratch | **all run out of pool** and halt (copy-on-write pool ~2 GiB, one binding) | | | |
+| 64 / 256 / 1,024 / 4,096 | clones of a booted snapshot each run `hello` | all print the right answer | 1-2 s | 448 KiB | 120 / 474 / 1,896 / 6,153 |
+
+The machines share the kernel image (and, for clones, the booted RAM) copy-on-write; "private RAM" is the pages
+each machine wrote. So on this 6 GB laptop GPU the measured maximum is **320 concurrent fresh Linux boots**
+(limit: the pool binding), and **4,096 concurrent Linux machines** when they start from one snapshot.
+
+**Throughput against machine count** (`node bench/scaling.ts`; aggregate million steps per second, 1.5 s
+measured after warm-up; bare metal):
+
+<p align="center"><img src="bench/results/scaling-nvidia-lovelace.svg" alt="aggregate steps per second against machine count" width="560"></p>
+
+| Machines | 1 | 16 | 64 | 256 | 1,024 | 4,096 | 16,384 |
+|---|---|---|---|---|---|---|---|
+| identical random program (lanes in lockstep) | 2.87 | 43.8 | 162 | 648 | 2,610 | 7,545 | 8,163 |
+| a different random program per machine | 2.86 | 7.4 | 17.3 | 64.1 | 245 | 864 | 1,135 |
+| warpmark, shared copy-on-write image | 3.00 | 44.7 | 159 | 635 | 2,543 | 7,030 | 7,631 |
+
+Throughput grows almost linearly to 1,024 machines and saturates the GPU's 20 SMs at about 4,096. Divergence
+costs about a factor of 10: when every lane of a warp runs a different program the lanes serialise.
+`node bench/mips.ts` (warpmark to completion including readbacks): 2.41 / 184 / 745 / 2,908 MIPS on
+1 / 64 / 256 / 1,024 machines.
+
+**Memory per machine**: state 384 B, console rings 9 KiB, plus RAM: 64 KiB private in the random-program runs,
+26 KB of copied pages for warpmark clones, 6.2 MB for a fresh Linux boot, 448 KiB for a Linux clone after
+`hello` (`bytes_per_machine` in the scaling CSV, `pool_pages_used` in `bench/results/linux-wall.log`).
+
+**Correctness** (`node bench/diff-total.ts`, [bench/results/diff-total.md](bench/results/diff-total.md)): GPU and
+reference compared in lockstep over **1,419,200,000 steps with 0 mismatches**: 8.19 x 10^8 steps of random
+programs (1,024 machines plain and with live Sv32 page tables, 512 machines copy-on-write, with and without
+paging) and 6 x 10^8 steps of one machine booting Linux and running typed shell commands. 83/83 riscv-tests
+pass on both. The three planted bugs (MULHU, stale TLB, stale fetch cache) are caught. Snapshot determinism
+(`tests/m7-snapshot.test.ts`, `GUEST=linux`): a 1.56 MB Linux snapshot restored in a fresh page and a fresh boot
+with the same input schedule give the same console (0xf0461e68), state and RAM hash (0x2063bb63).
+
+**Browser matrix** (`node bench/browser-matrix.ts`, Windows 11, RTX 4050 Laptop; Chrome and Firefox are not
+installed on the test PC):
+
+| Browser | Flags | WebGPU adapter | Bare-metal hello | Linux |
+|---|---|---|---|---|
+| Microsoft Edge 159 (installed, headless) | default | NVIDIA (lovelace) | yes | shell prompt in 24 s |
+| Microsoft Edge 159 (installed, headless) | GPU flags | NVIDIA (lovelace) | yes | shell prompt in 25 s |
+| Chromium 161 (Playwright, headless) | GPU flags | NVIDIA (lovelace) | yes | shell prompt in 23 s |
+| Chromium 161 (Playwright, headless) | default | none found | no | not run |
+
+"GPU flags" = `--enable-unsafe-webgpu --use-angle=d3d11 --disable-gpu-watchdog`. The CI also runs the GPU tests
+on SwiftShader (software Vulkan) in headless Chromium on Linux.
+
+**What made it faster** ([bench/results/optimizations.md](bench/results/optimizations.md), each measured before
+and after): machine state in private variables for a whole dispatch (1.8-2.8x), the fetch cache and TLB
+(1.82x on the Linux boot), registers in workgroup memory (+3-10%), pipelined readback (+3-7%). An instruction
+cache in private or workgroup memory made it slower and was dropped. The shader compiles in 4.2-4.6 s
+(`node bench/compile.ts`).
 
 ## Limits
 
