@@ -2,6 +2,7 @@ name: kernel
 on:
   workflow_dispatch:
   push:
+    branches: [main]   # not on release tags (a new tag matches every path filter)
     paths: ['kernel/**', '.github/workflows/kernel.yml']
 jobs:
   build:
