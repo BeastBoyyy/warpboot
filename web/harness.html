@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WarpBoot · differential harness</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header><h1>WarpBoot harness</h1><span id="status">checking WebGPU…</span><span id="stats"></span></header>
+  <main id="harness">
+    <p class="dim">Random RV32IMA programs run on the GPU and on the TypeScript reference in lockstep. After every chunk the
+    full state, the IO rings and a RAM hash are compared; a mismatch is bisected to the first diverging step.
+    <span id="planted"></span></p>
+    <div id="grid"></div>
+    <pre id="report"></pre>
+  </main>
+  <script type="module" src="./harness.ts"></script>
+</body>
+</html>

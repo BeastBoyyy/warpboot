@@ -5,6 +5,6 @@ export default defineConfig({
   root: 'web',
   base: './',
   publicDir: '../build/guest',
-  build: { outDir: '../dist', emptyOutDir: true, target: 'es2022' },
+  build: { outDir: '../dist', emptyOutDir: true, target: 'es2022', rollupOptions: { input: { main: 'web/index.html', harness: 'web/harness.html' } } },
   server: { fs: { allow: ['..'] } },
 });

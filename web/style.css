@@ -11,3 +11,11 @@ main { padding: 1rem; }
 .wallinfo { color: var(--dim); margin-bottom: .5rem; max-width: 720px; }
 button, .btn { font: inherit; font-size: .85rem; color: var(--fg, #c9d1d9); background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: .15rem .6rem; margin-left: .4rem; cursor: pointer; }
 button:hover, .btn:hover { border-color: #58a6ff; }
+#harness { padding: 1rem; max-width: 1100px; }
+#harness .dim { color: var(--dim); max-width: 900px; }
+#grid { display: grid; grid-template-columns: repeat(64, 10px); gap: 2px; margin: 1rem 0; }
+#grid i { width: 10px; height: 10px; border-radius: 2px; background: #1c2128; transition: background .2s; }
+#grid i.ok { background: #238636; }
+#grid i.bad { background: #f85149; box-shadow: 0 0 0 2px #fff; }
+#report { font-size: 13px; line-height: 1.35; white-space: pre-wrap; }
+#report.bad { border-left: 3px solid #f85149; padding-left: .8rem; }
