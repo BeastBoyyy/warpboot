@@ -1,0 +1,28 @@
+name: kernel
+on:
+  workflow_dispatch:
+  push:
+    paths: ['kernel/**', '.github/workflows/kernel.yml']
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host packages
+        run: sudo apt-get update && sudo apt-get install -y build-essential file wget cpio unzip rsync bc flex bison python3 libelf-dev
+      - name: Build
+        run: bash kernel/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest
+          path: |
+            kernel/out/dist/Image
+            kernel/out/dist/vmlinux
+            kernel/out/dist/linux.config
+            kernel/out/dist/rootfs.cpio
+            kernel/out/dist/hello
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpl-sources
+          path: kernel/out/dist/gpl-sources.tar.gz

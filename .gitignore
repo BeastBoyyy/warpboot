@@ -7,3 +7,4 @@ kernel/out/
 test-results/
 playwright-report/
 .vite/
+kernel/out/
