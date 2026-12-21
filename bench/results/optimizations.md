@@ -14,6 +14,8 @@ time including readbacks. Hardware: NVIDIA RTX 4050 Laptop (6 GB), driver 621.14
 | 4 | Non-stalling readback: next batch queued before this batch's state is mapped (`runner.pipeline`) | 2.23-2.26 | 163.0-164.3 | 653.8-658.9 | yes (page default) |
 
 | 5 | Fetch cache: page of the last fetch + RAM index of its first word; fetches in that page skip translation and the copy-on-write lookup | 2.44-2.83 | 167.4-168.8 | 678.9-683.2 | yes |
+| 7 | Decoded-instruction cache (16-entry instruction-word cache in private memory, generation-flushed; decode itself is a few shifts) | 2.17-2.27 | 164.0-166.6 | 665.2-667.1 | no (slower than row 5: private arrays live in local memory, the RAM word is already in L1) |
+| 8 | Per-dispatch budget: fixed 2,000 / 20,000 / 200,000 steps vs auto-tuned to ~8 ms | 1.66 / 2.25 / 2.51 vs 2.50 | 108.3 / 163.9 / 186.5 vs 170.4 | 429.0 / 686.6 / 742.5 vs 668.4 | auto-tune kept: fewer, longer dispatches give up to +8% throughput but 80+ ms dispatches stall the page and approach the 2 s Windows GPU timeout as machines grow; `runner.targetMs` can be raised for batch work |
 | 6 | Splitting the big `switch` into functions | — | — | — | not applicable: the core is already ~20 WGSL functions and DXC inlines all of them; compile time 3.7-3.8 s (`node bench/compile.ts`) |
 
 Rows 3-4 are two alternating runs each (`node bench/mips.ts tlb-code`, `PIPELINE=1 node bench/mips.ts tlb+pipeline`);
