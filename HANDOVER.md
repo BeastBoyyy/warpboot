@@ -12,12 +12,12 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 | M1 Reference interpreter | done: 83/83 riscv-tests (rv32ui/um/ua/mi/si, p env) |
 | M2 GPU core + differential | done: 83/83 on GPU; 1.024e8 random-program steps, 0 mismatches (bench/results/diff-random.log) |
 | M3 Bare metal on GPU | done: hello + warpmark on GPU, output and instret identical to the reference; page terminal shows it (bench/results/m3-baremetal.log) |
-| M4 Linux | waiting for the kernel build (Actions run 50876373782, musl toolchain); tests ready: `tests/m4-linux.test.ts`, `bench/boot-ref.ts` |
+| M4 Linux | waiting for the kernel build (Actions run 50882802565; run 50876373782 failed: Buildroot ignored the `_CUSTOM_` ISA symbols and built rv32i, fixed). Tests ready: `tests/m4-linux.test.ts`, `tests/m4-linux-diff.test.ts`, `bench/boot-ref.ts` |
 | M5 Interactive | test ready: `tests/m5-interactive.test.ts` (needs the kernel) |
 | M6 Many machines | bare metal done: copy-on-write RAM, wall view, 1,024 warpmark machines in the page (docs/media/wall-baremetal-1024.png); scaling CSV + SVG up to 4,096 (bench/results/scaling-nvidia-lovelace.*). Linux 1,024 pending |
 | M7 Snapshots | done on bare metal: GPU save/restore, page buttons + `?snapshot=`; determinism test (restored fresh page + fresh boot match console, state, RAM hash) — `tests/m7-snapshot.test.ts`, `tests/m7-page.test.ts`. Linux run (`GUEST=linux`) pending |
-| M8 Performance | in progress: private-state (kept, 1.8-2.8x), robustness off (no change), FXC (worse), TLB (correct, 0 mismatches incl. paging programs; speed to measure on Linux) — bench/results/optimizations.md |
-| M9 Showcase / publish | prior-art search done (docs/prior-art.md), THIRD_PARTY.md drafted; README/report/publish.ps1 not started |
+| M8 Performance | 12 C5 items measured, kept or dropped (bench/results/optimizations.md): private state, workgroup registers, fetch cache, TLB, pipelined readback kept; icache variants dropped; budget, IRQ-check bound measured. Linux-side TLB effect still to measure |
+| M9 Showcase / publish | prior art, THIRD_PARTY, header SVG, harness GIF, README draft, report draft (docs/report.md), publish.ps1, CITATION.cff, fetch-guest done; Linux numbers, hero GIF, quickstart-on-fresh-clone, publish run pending. CI green incl. GPU tests on SwiftShader |
 
 ## Machine inventory (2026-12-21)
 
@@ -48,7 +48,11 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 - M4/M5 (need build/guest/Image): `node --test tests/m4-linux.test.ts`, `node --test tests/m5-interactive.test.ts`; `node bench/boot-ref.ts`
 - M6: `node --test tests/m6-wall-baremetal.test.ts`; `node bench/scaling.ts`; page `?wall=1024&elf=./warpmark-loop.elf&ram=1`
 - M7: `node --test tests/m7-snapshot.test.ts tests/m7-page.test.ts` (GUEST=linux for the Linux variant)
-- Benchmarks: `node bench/mips.ts`, `node bench/scaling.ts` (results in bench/results/)
+- Benchmarks: `node bench/mips.ts`, `node bench/scaling.ts`, `node bench/exp.ts base,<experiment> 1,256,1024 2`
+  (A/B for gpu/experiments.ts), `node bench/compile.ts`, `node bench/browser-matrix.ts`, `node bench/linux-wall.ts`,
+  `node bench/diff-total.ts` (results in bench/results/)
+- Media: `node bench/record.ts harness|hero|wall` (Playwright video -> ffmpeg GIF in docs/media)
+- Release: `powershell -File publish.ps1 -KernelRun <id>` (private repo, release with Image, ELFs, snapshot, GPL sources)
 - Dev page: `npm run dev` (Vite, web/)
 - Kernel/userland: GitHub Actions workflow `kernel` runs `kernel/build.sh`; fetch with `gh run download <run-id> -n guest -D build/guest`
 - Python one-off edits on this PC: set `PYTHONUTF8=1` (default cp1252 breaks on UTF-8 files and truncated a file once).
