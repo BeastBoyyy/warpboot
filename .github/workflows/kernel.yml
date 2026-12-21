@@ -18,6 +18,18 @@ jobs:
           df -h /
       - name: Host packages
         run: sudo apt-get update && sudo apt-get install -y build-essential file wget cpio unzip rsync bc flex bison python3 libelf-dev
+      - name: Buildroot output cache
+        # Toolchain, rootfs and legal-info depend only on these inputs; kernel-only changes then skip Buildroot.
+        uses: actions/cache@v4
+        with:
+          key: buildroot-2026.11-${{ hashFiles('kernel/buildroot.defconfig', 'kernel/overlay/**', 'kernel/hello.c') }}
+          path: |
+            kernel/out/work/br-out/host
+            kernel/out/work/br-out/images
+            kernel/out/work/br-out/legal-info
+            kernel/out/work/br-out/.config
+            kernel/out/work/br-out/.warpboot-done
+            kernel/out/work/overlay2
       - name: Build
         run: bash kernel/build.sh
       - uses: actions/upload-artifact@v4

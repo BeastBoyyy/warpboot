@@ -17,24 +17,31 @@ cd "$W"
 [ -d buildroot-$BR_VERSION ] || tar xzf buildroot-$BR_VERSION.tar.gz
 [ -d linux-$LINUX_VERSION ] || tar xJf linux-$LINUX_VERSION.tar.xz
 
-# 1. Buildroot: toolchain, then our C program into a second overlay, then the rootfs.
+# 1. Buildroot: toolchain, then our C program into a second overlay, then the rootfs. Skipped when a cached
+#    result of the same inputs is present ($BO/.warpboot-done, restored by the workflow's cache step).
 BO=$W/br-out
-sed "s#@OVERLAYS@#$HERE/overlay $W/overlay2#" "$HERE/buildroot.defconfig" > "$W/br.defconfig"
-make -C "$W/buildroot-$BR_VERSION" O="$BO" BR2_DEFCONFIG="$W/br.defconfig" defconfig
-grep -qx BR2_TOOLCHAIN_BUILDROOT_MUSL=y "$BO/.config" || { echo "Buildroot did not accept musl"; exit 1; }
-for want in BR2_RISCV_ISA_RVM=y BR2_RISCV_ISA_RVA=y BR2_RISCV_32=y BR2_RISCV_ABI_ILP32=y; do grep -qx "$want" "$BO/.config" || { echo "Buildroot config lacks $want"; exit 1; }; done
-for unwanted in BR2_RISCV_ISA_RVC=y BR2_RISCV_ISA_RVF=y; do ! grep -qx "$unwanted" "$BO/.config" || { echo "Buildroot config has $unwanted"; exit 1; }; done
-echo "--- effective Buildroot arch/libc:"; grep -E '^BR2_(TOOLCHAIN_BUILDROOT_[A-Z]+|RISCV_ISA_RV[A-Z]+|GCC_TARGET_ARCH|GCC_TARGET_ABI|RISCV_32)=' "$BO/.config"
-make -C "$BO" -j"$JOBS" toolchain
-df -h / || true
-CC=$(ls "$BO"/host/bin/riscv32-*linux-*-gcc | head -1)
-"$CC" -O2 -o "$W/overlay2/usr/bin/hello" "$HERE/hello.c"
-make -C "$BO" -j"$JOBS"
-make -C "$BO" legal-info
-df -h / || true
-# The rootfs, toolchain and legal-info are done; the package build trees are not needed any more.
-rm -rf "$BO/build"
-df -h / || true
+if [ -f "$BO/.warpboot-done" ] && [ -f "$BO/images/rootfs.cpio" ]; then
+  echo "--- Buildroot output restored from cache"
+  CC=$(ls "$BO"/host/bin/riscv32-*linux-*-gcc | head -1)
+else
+  sed "s#@OVERLAYS@#$HERE/overlay $W/overlay2#" "$HERE/buildroot.defconfig" > "$W/br.defconfig"
+  make -C "$W/buildroot-$BR_VERSION" O="$BO" BR2_DEFCONFIG="$W/br.defconfig" defconfig
+  grep -qx BR2_TOOLCHAIN_BUILDROOT_MUSL=y "$BO/.config" || { echo "Buildroot did not accept musl"; exit 1; }
+  for want in BR2_RISCV_ISA_RVM=y BR2_RISCV_ISA_RVA=y BR2_RISCV_32=y BR2_RISCV_ABI_ILP32=y; do grep -qx "$want" "$BO/.config" || { echo "Buildroot config lacks $want"; exit 1; }; done
+  for unwanted in BR2_RISCV_ISA_RVC=y BR2_RISCV_ISA_RVF=y; do ! grep -qx "$unwanted" "$BO/.config" || { echo "Buildroot config has $unwanted"; exit 1; }; done
+  echo "--- effective Buildroot arch/libc:"; grep -E '^BR2_(TOOLCHAIN_BUILDROOT_[A-Z]+|RISCV_ISA_RV[A-Z]+|GCC_TARGET_ARCH|GCC_TARGET_ABI|RISCV_32)=' "$BO/.config"
+  make -C "$BO" -j"$JOBS" toolchain
+  df -h / || true
+  CC=$(ls "$BO"/host/bin/riscv32-*linux-*-gcc | head -1)
+  "$CC" -O2 -o "$W/overlay2/usr/bin/hello" "$HERE/hello.c"
+  make -C "$BO" -j"$JOBS"
+  make -C "$BO" legal-info
+  df -h / || true
+  # The rootfs, toolchain and legal-info are done; the package build trees are not needed any more.
+  rm -rf "$BO/build"
+  df -h / || true
+  touch "$BO/.warpboot-done"
+fi
 
 # 2. Linux.
 cd "$W/linux-$LINUX_VERSION"
