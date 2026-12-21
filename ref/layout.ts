@@ -58,3 +58,13 @@ export function wgslConsts(): string {
     `const UART_IRQ: u32 = ${UART_IRQ}u;`, `const MISA: u32 = ${MISA}u;`);
   return lines.join('\n') + '\n';
 }
+
+/** The core's private copy of one machine's state (s_* per word, X registers) and its load/save. */
+export function wgslPrivateState(): string {
+  const lines: string[] = [];
+  const fields = Object.entries(S).filter(([k]) => k !== 'X' && k !== 'WORDS');
+  lines.push('var<private> X: array<u32, 32>;', ...fields.map(([k]) => `var<private> s_${k}: u32;`));
+  lines.push('fn load_state(b: u32) {', '  for (var i = 0u; i < 32u; i++) { X[i] = st[b + i]; }', ...fields.map(([k, v]) => `  s_${k} = st[b + ${v}u];`), '}');
+  lines.push('fn save_state(b: u32) {', '  for (var i = 1u; i < 32u; i++) { st[b + i] = X[i]; }', ...fields.map(([k, v]) => `  st[b + ${v}u] = s_${k};`), '}');
+  return lines.join('\n') + '\n';
+}

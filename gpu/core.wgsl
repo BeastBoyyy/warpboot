@@ -1,6 +1,7 @@
 // WarpBoot machine core. One invocation = one hart = one machine. Mirrors ref/machine.ts function by
 // function (differential testing compares the two bit for bit). Layout constants (S_*, IO_*, MAP_*) are
-// prepended by the host from ref/layout.ts.
+// prepended by the host from ref/layout.ts, together with one private variable per state word (s_*), the
+// register file X and load_state/save_state: a dispatch works on private copies, not on the storage buffer.
 
 struct Params { budget: u32, count: u32, pad0: u32, pad1: u32 }
 
@@ -18,7 +19,6 @@ const ACC_FETCH: u32 = 0u; const ACC_LOAD: u32 = 1u; const ACC_STORE: u32 = 2u;
 const NONE: u32 = 0xffffffffu;
 const HALT_SHUTDOWN: u32 = 0x5555u;
 
-var<private> B: u32;      // this machine's state base
 var<private> RB: u32;     // RAM base (words)
 var<private> IOB: u32;    // IO base (words)
 var<private> exc: u32;    // pending exception cause, NONE if none
@@ -26,52 +26,49 @@ var<private> tval: u32;
 var<private> stall: bool;
 var<private> no_dev: bool;  // set by mmio_read when no device answers (any u32 is a valid register value)
 
-fn g(i: u32) -> u32 { return st[B + i]; }
-fn p(i: u32, v: u32) { st[B + i] = v; }
-fn xr(r: u32) -> u32 { return st[B + r]; }
 fn sx(v: u32) -> i32 { return bitcast<i32>(v); }
 
 fn raise(cause: u32, tv: u32) { if (exc == NONE) { exc = cause; tval = tv; } }
 
 fn tick() {
-  let lo = g(S_CYCLE_LO) + 1u;
-  p(S_CYCLE_LO, lo);
-  if (lo == 0u) { p(S_CYCLE_HI, g(S_CYCLE_HI) + 1u); }
+  let lo = s_CYCLE_LO + 1u;
+  s_CYCLE_LO = lo;
+  if (lo == 0u) { s_CYCLE_HI = s_CYCLE_HI + 1u; }
 }
 
 fn trap(cause: u32, tv: u32) {
-  let prv = g(S_PRIV);
+  let prv = s_PRIV;
   let is_int = cause >> 31u;
   let code = cause & 0x7fffffffu;
-  var dl: u32 = g(S_MEDELEG);
-  if (is_int != 0u) { dl = g(S_MIDELEG); }
+  var dl: u32 = s_MEDELEG;
+  if (is_int != 0u) { dl = s_MIDELEG; }
   let deleg = prv <= 1u && ((dl >> code) & 1u) == 1u;
-  var ms = g(S_MSTATUS);
+  var ms = s_MSTATUS;
   if (deleg) {
-    p(S_SEPC, g(S_PC)); p(S_SCAUSE, cause); p(S_STVAL, tv);
+    s_SEPC = s_PC; s_SCAUSE = cause; s_STVAL = tv;
     ms = (ms & ~(MS_SPIE | MS_SIE | MS_SPP)) | ((ms & MS_SIE) << 4u) | (prv << 8u);
-    p(S_PRIV, 1u);
-    let tv2 = g(S_STVEC);
+    s_PRIV = 1u;
+    let tv2 = s_STVEC;
     var off = 0u;
     if ((tv2 & 1u) != 0u && is_int != 0u) { off = 4u * code; }
-    p(S_PC, (tv2 & ~3u) + off);
+    s_PC = (tv2 & ~3u) + off;
   } else {
-    p(S_MEPC, g(S_PC)); p(S_MCAUSE, cause); p(S_MTVAL, tv);
+    s_MEPC = s_PC; s_MCAUSE = cause; s_MTVAL = tv;
     ms = (ms & ~(MS_MPIE | MS_MIE | MS_MPP)) | ((ms & MS_MIE) << 4u) | (prv << 11u);
-    p(S_PRIV, 3u);
-    let tv2 = g(S_MTVEC);
+    s_PRIV = 3u;
+    let tv2 = s_MTVEC;
     var off = 0u;
     if ((tv2 & 1u) != 0u && is_int != 0u) { off = 4u * code; }
-    p(S_PC, (tv2 & ~3u) + off);
+    s_PC = (tv2 & ~3u) + off;
   }
-  p(S_MSTATUS, ms);
-  p(S_WFI, 0u);
+  s_MSTATUS = ms;
+  s_WFI = 0u;
 }
 
 fn interrupt(pend: u32) -> bool {
-  let prv = g(S_PRIV);
-  let ms = g(S_MSTATUS);
-  let deleg = g(S_MIDELEG);
+  let prv = s_PRIV;
+  let ms = s_MSTATUS;
+  let deleg = s_MIDELEG;
   let m_on = prv < 3u || (ms & MS_MIE) != 0u;
   let s_on = prv < 1u || (prv == 1u && (ms & MS_SIE) != 0u);
   var cand = 0u;
@@ -94,10 +91,10 @@ fn pf_cause(acc: u32) -> u32 { return select(select(15u, 13u, acc == ACC_LOAD), 
 fn af_cause(acc: u32) -> u32 { return select(select(7u, 5u, acc == ACC_LOAD), 1u, acc == ACC_FETCH); }
 
 fn translate(va: u32, acc: u32) -> u32 {
-  let ms = g(S_MSTATUS);
-  var prv = g(S_PRIV);
+  let ms = s_MSTATUS;
+  var prv = s_PRIV;
   if (acc != ACC_FETCH && (ms & MS_MPRV) != 0u && prv == 3u) { prv = (ms >> 11u) & 3u; }
-  let satp = g(S_SATP);
+  let satp = s_SATP;
   if (prv == 3u || (satp >> 31u) == 0u) { return va; }
   var ppn = satp & 0x3fffffu;
   var pte = 0u;
@@ -108,7 +105,7 @@ fn translate(va: u32, acc: u32) -> u32 {
     if (level == 1u) { vpn = va >> 22u; }
     let pa = (ppn << 12u) + (vpn << 2u);
     let off = pa - MAP_RAM;
-    if (off >= g(S_RAM_SIZE)) { raise(af_cause(acc), va); return 0u; }
+    if (off >= s_RAM_SIZE) { raise(af_cause(acc), va); return 0u; }
     pte = ram[RB + (off >> 2u)];
     if ((pte & 1u) == 0u || (pte & 6u) == 4u) { raise(pf_cause(acc), va); return 0u; }
     if ((pte & 0xau) != 0u) { break; }
@@ -135,7 +132,7 @@ fn load_aligned(va: u32, size: u32) -> u32 {
   let pa = translate(va, ACC_LOAD);
   if (exc != NONE) { return 0u; }
   let off = pa - MAP_RAM;
-  if (off < g(S_RAM_SIZE)) {
+  if (off < s_RAM_SIZE) {
     let w = ram[RB + (off >> 2u)];
     if (size == 4u) { return w; }
     let m = select(0xffffu, 0xffu, size == 1u);
@@ -161,7 +158,7 @@ fn store_aligned(va: u32, size: u32, v: u32) {
   let pa = translate(va, ACC_STORE);
   if (exc != NONE) { return; }
   let off = pa - MAP_RAM;
-  if (off < g(S_RAM_SIZE)) {
+  if (off < s_RAM_SIZE) {
     let i = RB + (off >> 2u);
     if (size == 4u) { ram[i] = v; }
     else {
@@ -169,8 +166,8 @@ fn store_aligned(va: u32, size: u32, v: u32) {
       let m = select(0xffffu, 0xffu, size == 1u) << sh;
       ram[i] = (ram[i] & ~m) | ((v << sh) & m);
     }
-    let th = g(S_TOHOST);
-    if (pa == th && th != 0u && v != 0u) { p(S_HALT, v); }
+    let th = s_TOHOST;
+    if (pa == th && th != 0u && v != 0u) { s_HALT = v; }
     return;
   }
   if (!mmio_write(pa, v)) { raise(7u, va); }
@@ -208,37 +205,37 @@ fn tx_push(b: u32) {
 }
 
 fn uart_line() -> bool {
-  let ier = g(S_UART_IER);
+  let ier = s_UART_IER;
   return ((ier & 1u) != 0u && rx_avail()) || ((ier & 2u) != 0u && tx_space() > 0u);
 }
 
 fn update_irq() {
-  let pending = uart_line() && g(S_PLIC_CLAIMED) == 0u;
-  let prio = g(S_PLIC_PRIO);
-  let m = pending && ((g(S_PLIC_EN0) >> UART_IRQ) & 1u) == 1u && prio > g(S_PLIC_TH0);
-  let sv = pending && ((g(S_PLIC_EN1) >> UART_IRQ) & 1u) == 1u && prio > g(S_PLIC_TH1);
-  p(S_MIP, (g(S_MIP) & ~0xa00u) | select(0u, 0x800u, m) | select(0u, 0x200u, sv));
+  let pending = uart_line() && s_PLIC_CLAIMED == 0u;
+  let prio = s_PLIC_PRIO;
+  let m = pending && ((s_PLIC_EN0 >> UART_IRQ) & 1u) == 1u && prio > s_PLIC_TH0;
+  let sv = pending && ((s_PLIC_EN1 >> UART_IRQ) & 1u) == 1u && prio > s_PLIC_TH1;
+  s_MIP = (s_MIP & ~0xa00u) | select(0u, 0x800u, m) | select(0u, 0x200u, sv);
 }
 
 fn mmio_read(pa: u32) -> u32 {
   no_dev = false;
   var off = pa - MAP_UART;
   if (off < MAP_UART_SIZE) {
-    let dlab = (g(S_UART_LCR) & 0x80u) != 0u;
+    let dlab = (s_UART_LCR & 0x80u) != 0u;
     var v = 0u;
     switch (off & 7u) {
-      case 0u: { if (dlab) { v = g(S_UART_DLL); } else { let b = rx_pop(); v = select(b, 0u, b == NONE); } }
-      case 1u: { v = select(g(S_UART_IER), g(S_UART_DLM), dlab); }
+      case 0u: { if (dlab) { v = s_UART_DLL; } else { let b = rx_pop(); v = select(b, 0u, b == NONE); } }
+      case 1u: { v = select(s_UART_IER, s_UART_DLM, dlab); }
       case 2u: {
-        let ier = g(S_UART_IER);
+        let ier = s_UART_IER;
         if ((ier & 1u) != 0u && rx_avail()) { v = 4u; } else if ((ier & 2u) != 0u && tx_space() > 0u) { v = 2u; } else { v = 1u; }
-        if ((g(S_UART_FCR) & 1u) != 0u) { v = v | 0xc0u; }
+        if ((s_UART_FCR & 1u) != 0u) { v = v | 0xc0u; }
       }
-      case 3u: { v = g(S_UART_LCR); }
-      case 4u: { v = g(S_UART_MCR); }
+      case 3u: { v = s_UART_LCR; }
+      case 4u: { v = s_UART_MCR; }
       case 5u: { v = select(0u, 1u, rx_avail()) | select(0u, 0x60u, tx_space() > 0u); }
       case 6u: { v = 0xb0u; }
-      default: { v = g(S_UART_SCR); }
+      default: { v = s_UART_SCR; }
     }
     update_irq();
     return v;
@@ -246,26 +243,26 @@ fn mmio_read(pa: u32) -> u32 {
   off = pa - MAP_CLINT;
   if (off < MAP_CLINT_SIZE) {
     switch (off) {
-      case 0u: { return (g(S_MIP) >> 3u) & 1u; }
-      case 0x4000u: { return g(S_MTIMECMP_LO); }
-      case 0x4004u: { return g(S_MTIMECMP_HI); }
-      case 0xbff8u: { return g(S_CYCLE_LO); }
-      case 0xbffcu: { return g(S_CYCLE_HI); }
+      case 0u: { return (s_MIP >> 3u) & 1u; }
+      case 0x4000u: { return s_MTIMECMP_LO; }
+      case 0x4004u: { return s_MTIMECMP_HI; }
+      case 0xbff8u: { return s_CYCLE_LO; }
+      case 0xbffcu: { return s_CYCLE_HI; }
       default: { return 0u; }
     }
   }
   off = pa - MAP_PLIC;
   if (off < MAP_PLIC_SIZE) {
-    if (off == 4u * UART_IRQ) { return g(S_PLIC_PRIO); }
-    if (off == 0x1000u) { return select(0u, 1u << UART_IRQ, uart_line() && g(S_PLIC_CLAIMED) == 0u); }
-    if (off == 0x2000u) { return g(S_PLIC_EN0); }
-    if (off == 0x2080u) { return g(S_PLIC_EN1); }
-    if (off == 0x200000u) { return g(S_PLIC_TH0); }
-    if (off == 0x201000u) { return g(S_PLIC_TH1); }
+    if (off == 4u * UART_IRQ) { return s_PLIC_PRIO; }
+    if (off == 0x1000u) { return select(0u, 1u << UART_IRQ, uart_line() && s_PLIC_CLAIMED == 0u); }
+    if (off == 0x2000u) { return s_PLIC_EN0; }
+    if (off == 0x2080u) { return s_PLIC_EN1; }
+    if (off == 0x200000u) { return s_PLIC_TH0; }
+    if (off == 0x201000u) { return s_PLIC_TH1; }
     if (off == 0x200004u || off == 0x201004u) {
-      let en = select(g(S_PLIC_EN1), g(S_PLIC_EN0), off == 0x200004u);
+      let en = select(s_PLIC_EN1, s_PLIC_EN0, off == 0x200004u);
       var id = 0u;
-      if (uart_line() && g(S_PLIC_CLAIMED) == 0u && ((en >> UART_IRQ) & 1u) != 0u && g(S_PLIC_PRIO) > 0u) { id = UART_IRQ; p(S_PLIC_CLAIMED, 1u); }
+      if (uart_line() && s_PLIC_CLAIMED == 0u && ((en >> UART_IRQ) & 1u) != 0u && s_PLIC_PRIO > 0u) { id = UART_IRQ; s_PLIC_CLAIMED = 1u; }
       update_irq();
       return id;
     }
@@ -278,19 +275,19 @@ fn mmio_read(pa: u32) -> u32 {
 fn mmio_write(pa: u32, val: u32) -> bool {
   var off = pa - MAP_UART;
   if (off < MAP_UART_SIZE) {
-    let dlab = (g(S_UART_LCR) & 0x80u) != 0u;
+    let dlab = (s_UART_LCR & 0x80u) != 0u;
     let v = val & 0xffu;
     switch (off & 7u) {
       case 0u: {
-        if (dlab) { p(S_UART_DLL, v); }
+        if (dlab) { s_UART_DLL = v; }
         else if (tx_space() == 0u) { stall = true; return true; }
         else { tx_push(v); }
       }
-      case 1u: { if (dlab) { p(S_UART_DLM, v); } else { p(S_UART_IER, v & 0x0fu); } }
-      case 2u: { p(S_UART_FCR, v & 1u); }
-      case 3u: { p(S_UART_LCR, v); }
-      case 4u: { p(S_UART_MCR, v & 0x1fu); }
-      case 7u: { p(S_UART_SCR, v); }
+      case 1u: { if (dlab) { s_UART_DLM = v; } else { s_UART_IER = v & 0x0fu; } }
+      case 2u: { s_UART_FCR = v & 1u; }
+      case 3u: { s_UART_LCR = v; }
+      case 4u: { s_UART_MCR = v & 0x1fu; }
+      case 7u: { s_UART_SCR = v; }
       default: {}
     }
     update_irq();
@@ -298,19 +295,19 @@ fn mmio_write(pa: u32, val: u32) -> bool {
   }
   off = pa - MAP_CLINT;
   if (off < MAP_CLINT_SIZE) {
-    if (off == 0u) { p(S_MIP, (g(S_MIP) & ~8u) | ((val & 1u) << 3u)); }
-    else if (off == 0x4000u) { p(S_MTIMECMP_LO, val); }
-    else if (off == 0x4004u) { p(S_MTIMECMP_HI, val); }
+    if (off == 0u) { s_MIP = (s_MIP & ~8u) | ((val & 1u) << 3u); }
+    else if (off == 0x4000u) { s_MTIMECMP_LO = val; }
+    else if (off == 0x4004u) { s_MTIMECMP_HI = val; }
     return true;
   }
   off = pa - MAP_PLIC;
   if (off < MAP_PLIC_SIZE) {
-    if (off == 4u * UART_IRQ) { p(S_PLIC_PRIO, val & 7u); }
-    else if (off == 0x2000u) { p(S_PLIC_EN0, val & (1u << UART_IRQ)); }
-    else if (off == 0x2080u) { p(S_PLIC_EN1, val & (1u << UART_IRQ)); }
-    else if (off == 0x200000u) { p(S_PLIC_TH0, val & 7u); }
-    else if (off == 0x201000u) { p(S_PLIC_TH1, val & 7u); }
-    else if ((off == 0x200004u || off == 0x201004u) && val == UART_IRQ) { p(S_PLIC_CLAIMED, 0u); }
+    if (off == 4u * UART_IRQ) { s_PLIC_PRIO = val & 7u; }
+    else if (off == 0x2000u) { s_PLIC_EN0 = val & (1u << UART_IRQ); }
+    else if (off == 0x2080u) { s_PLIC_EN1 = val & (1u << UART_IRQ); }
+    else if (off == 0x200000u) { s_PLIC_TH0 = val & 7u; }
+    else if (off == 0x201000u) { s_PLIC_TH1 = val & 7u; }
+    else if ((off == 0x200004u || off == 0x201004u) && val == UART_IRQ) { s_PLIC_CLAIMED = 0u; }
     update_irq();
     return true;
   }
@@ -320,18 +317,18 @@ fn mmio_write(pa: u32, val: u32) -> bool {
 // ---- SBI ---------------------------------------------------------------------------------------
 
 fn sbi() -> bool {
-  let eid = xr(17u); let fid = xr(16u); let a0 = xr(10u); let a1 = xr(11u);
+  let eid = X[17u]; let fid = X[16u]; let a0 = X[10u]; let a1 = X[11u];
   var err = 0u; var val = 0u;
   if (eid < 0x10u) {
     switch (eid) {
-      case 0x00u: { p(S_MTIMECMP_LO, a0); p(S_MTIMECMP_HI, a1); }
+      case 0x00u: { s_MTIMECMP_LO = a0; s_MTIMECMP_HI = a1; }
       case 0x01u: { if (tx_space() == 0u) { return false; } tx_push(a0); }
       case 0x02u: { err = rx_pop(); update_irq(); }
-      case 0x08u: { p(S_HALT, HALT_SHUTDOWN); }
+      case 0x08u: { s_HALT = HALT_SHUTDOWN; }
       case 0x05u, 0x06u, 0x07u: {}
       default: { err = 0xfffffffeu; }
     }
-    p(10u, err);
+    X[10u] = err;
     return true;
   }
   switch (eid) {
@@ -347,60 +344,60 @@ fn sbi() -> bool {
         default: { err = 0xfffffffeu; }
       }
     }
-    case 0x54494d45u: { if (fid == 0u) { p(S_MTIMECMP_LO, a0); p(S_MTIMECMP_HI, a1); } else { err = 0xfffffffeu; } }
+    case 0x54494d45u: { if (fid == 0u) { s_MTIMECMP_LO = a0; s_MTIMECMP_HI = a1; } else { err = 0xfffffffeu; } }
     case 0x735049u, 0x52464e43u: {}
-    case 0x53525354u: { if (fid == 0u) { p(S_HALT, HALT_SHUTDOWN); } else { err = 0xfffffffeu; } }
+    case 0x53525354u: { if (fid == 0u) { s_HALT = HALT_SHUTDOWN; } else { err = 0xfffffffeu; } }
     default: { err = 0xfffffffeu; }
   }
-  p(10u, err); p(11u, val);
+  X[10u] = err; X[11u] = val;
   return true;
 }
 
 // ---- CSRs --------------------------------------------------------------------------------------
 
 fn counter_ok(csr: u32) -> bool {
-  let prv = g(S_PRIV);
+  let prv = s_PRIV;
   let bit = 1u << (csr & 31u);
-  if (prv < 3u && (g(S_MCOUNTEREN) & bit) == 0u) { return false; }
-  if (prv < 1u && (g(S_SCOUNTEREN) & bit) == 0u) { return false; }
+  if (prv < 3u && (s_MCOUNTEREN & bit) == 0u) { return false; }
+  if (prv < 1u && (s_SCOUNTEREN & bit) == 0u) { return false; }
   return true;
 }
 
 fn csr_read(csr: u32) -> u32 {
   switch (csr) {
-    case 0x100u: { return g(S_MSTATUS) & SSTATUS_W; }
-    case 0x104u: { return g(S_MIE) & g(S_MIDELEG); }
-    case 0x105u: { return g(S_STVEC); }
-    case 0x106u: { return g(S_SCOUNTEREN); }
-    case 0x140u: { return g(S_SSCRATCH); }
-    case 0x141u: { return g(S_SEPC); }
-    case 0x142u: { return g(S_SCAUSE); }
-    case 0x143u: { return g(S_STVAL); }
-    case 0x144u: { return g(S_MIP) & g(S_MIDELEG); }
-    case 0x180u: { if (!(g(S_PRIV) == 1u && (g(S_MSTATUS) & MS_TVM) != 0u)) { return g(S_SATP); } }
-    case 0x300u: { return g(S_MSTATUS); }
+    case 0x100u: { return s_MSTATUS & SSTATUS_W; }
+    case 0x104u: { return s_MIE & s_MIDELEG; }
+    case 0x105u: { return s_STVEC; }
+    case 0x106u: { return s_SCOUNTEREN; }
+    case 0x140u: { return s_SSCRATCH; }
+    case 0x141u: { return s_SEPC; }
+    case 0x142u: { return s_SCAUSE; }
+    case 0x143u: { return s_STVAL; }
+    case 0x144u: { return s_MIP & s_MIDELEG; }
+    case 0x180u: { if (!(s_PRIV == 1u && (s_MSTATUS & MS_TVM) != 0u)) { return s_SATP; } }
+    case 0x300u: { return s_MSTATUS; }
     case 0x301u: { return MISA; }
-    case 0x302u: { return g(S_MEDELEG); }
-    case 0x303u: { return g(S_MIDELEG); }
-    case 0x304u: { return g(S_MIE); }
-    case 0x305u: { return g(S_MTVEC); }
-    case 0x306u: { return g(S_MCOUNTEREN); }
+    case 0x302u: { return s_MEDELEG; }
+    case 0x303u: { return s_MIDELEG; }
+    case 0x304u: { return s_MIE; }
+    case 0x305u: { return s_MTVEC; }
+    case 0x306u: { return s_MCOUNTEREN; }
     case 0x310u: { return 0u; }
-    case 0x340u: { return g(S_MSCRATCH); }
-    case 0x341u: { return g(S_MEPC); }
-    case 0x342u: { return g(S_MCAUSE); }
-    case 0x343u: { return g(S_MTVAL); }
-    case 0x344u: { return g(S_MIP); }
-    case 0x3a0u: { return g(S_PMPCFG0); }
-    case 0x3b0u: { return g(S_PMPADDR0); }
-    case 0xb00u: { return g(S_CYCLE_LO); }
-    case 0xb02u: { return g(S_INSTRET_LO); }
-    case 0xb80u: { return g(S_CYCLE_HI); }
-    case 0xb82u: { return g(S_INSTRET_HI); }
-    case 0xc00u, 0xc01u: { if (counter_ok(csr)) { return g(S_CYCLE_LO); } }
-    case 0xc02u: { if (counter_ok(csr)) { return g(S_INSTRET_LO); } }
-    case 0xc80u, 0xc81u: { if (counter_ok(csr)) { return g(S_CYCLE_HI); } }
-    case 0xc82u: { if (counter_ok(csr)) { return g(S_INSTRET_HI); } }
+    case 0x340u: { return s_MSCRATCH; }
+    case 0x341u: { return s_MEPC; }
+    case 0x342u: { return s_MCAUSE; }
+    case 0x343u: { return s_MTVAL; }
+    case 0x344u: { return s_MIP; }
+    case 0x3a0u: { return s_PMPCFG0; }
+    case 0x3b0u: { return s_PMPADDR0; }
+    case 0xb00u: { return s_CYCLE_LO; }
+    case 0xb02u: { return s_INSTRET_LO; }
+    case 0xb80u: { return s_CYCLE_HI; }
+    case 0xb82u: { return s_INSTRET_HI; }
+    case 0xc00u, 0xc01u: { if (counter_ok(csr)) { return s_CYCLE_LO; } }
+    case 0xc02u: { if (counter_ok(csr)) { return s_INSTRET_LO; } }
+    case 0xc80u, 0xc81u: { if (counter_ok(csr)) { return s_CYCLE_HI; } }
+    case 0xc82u: { if (counter_ok(csr)) { return s_INSTRET_HI; } }
     default: {
       if ((csr >= 0x3a1u && csr <= 0x3a3u) || (csr >= 0x3b1u && csr <= 0x3bfu) || (csr >= 0x7a0u && csr <= 0x7a3u) ||
           (csr >= 0x320u && csr <= 0x33fu) || (csr >= 0xb03u && csr <= 0xb1fu) || (csr >= 0xb83u && csr <= 0xb9fu) ||
@@ -414,37 +411,37 @@ fn csr_read(csr: u32) -> u32 {
 
 fn csr_write(csr: u32, v: u32) -> bool {
   switch (csr) {
-    case 0x100u: { p(S_MSTATUS, (g(S_MSTATUS) & ~SSTATUS_W) | (v & SSTATUS_W)); }
-    case 0x104u: { let d = g(S_MIDELEG); p(S_MIE, (g(S_MIE) & ~d) | (v & d)); }
-    case 0x105u: { p(S_STVEC, v & ~2u); }
-    case 0x106u: { p(S_SCOUNTEREN, v); }
-    case 0x140u: { p(S_SSCRATCH, v); }
-    case 0x141u: { p(S_SEPC, v & ~3u); }
-    case 0x142u: { p(S_SCAUSE, v); }
-    case 0x143u: { p(S_STVAL, v); }
-    case 0x144u: { let m = g(S_MIDELEG) & 2u; p(S_MIP, (g(S_MIP) & ~m) | (v & m)); }
-    case 0x180u: { p(S_SATP, v & 0x803fffffu); }
+    case 0x100u: { s_MSTATUS = (s_MSTATUS & ~SSTATUS_W) | (v & SSTATUS_W); }
+    case 0x104u: { let d = s_MIDELEG; s_MIE = (s_MIE & ~d) | (v & d); }
+    case 0x105u: { s_STVEC = v & ~2u; }
+    case 0x106u: { s_SCOUNTEREN = v; }
+    case 0x140u: { s_SSCRATCH = v; }
+    case 0x141u: { s_SEPC = v & ~3u; }
+    case 0x142u: { s_SCAUSE = v; }
+    case 0x143u: { s_STVAL = v; }
+    case 0x144u: { let m = s_MIDELEG & 2u; s_MIP = (s_MIP & ~m) | (v & m); }
+    case 0x180u: { s_SATP = v & 0x803fffffu; }
     case 0x300u: {
       var w = MSTATUS_W;
       if (((v >> 11u) & 3u) == 2u) { w = w & ~MS_MPP; }
-      p(S_MSTATUS, (g(S_MSTATUS) & ~w) | (v & w));
+      s_MSTATUS = (s_MSTATUS & ~w) | (v & w);
     }
-    case 0x302u: { p(S_MEDELEG, v & 0xb3ffu); }
-    case 0x303u: { p(S_MIDELEG, v & 0x222u); }
-    case 0x304u: { p(S_MIE, v & 0xaaau); }
-    case 0x305u: { p(S_MTVEC, v & ~2u); }
-    case 0x306u: { p(S_MCOUNTEREN, v); }
-    case 0x340u: { p(S_MSCRATCH, v); }
-    case 0x341u: { p(S_MEPC, v & ~3u); }
-    case 0x342u: { p(S_MCAUSE, v); }
-    case 0x343u: { p(S_MTVAL, v); }
-    case 0x344u: { let m = select(0x22u, 0x2u, (g(S_FLAGS) & F_SBI) != 0u); p(S_MIP, (g(S_MIP) & ~m) | (v & m)); }
-    case 0x3a0u: { p(S_PMPCFG0, v); }
-    case 0x3b0u: { p(S_PMPADDR0, v); }
-    case 0xb00u: { p(S_CYCLE_LO, v); }
-    case 0xb80u: { p(S_CYCLE_HI, v); }
-    case 0xb02u: { p(S_INSTRET_LO, v); return true; }
-    case 0xb82u: { p(S_INSTRET_HI, v); return true; }
+    case 0x302u: { s_MEDELEG = v & 0xb3ffu; }
+    case 0x303u: { s_MIDELEG = v & 0x222u; }
+    case 0x304u: { s_MIE = v & 0xaaau; }
+    case 0x305u: { s_MTVEC = v & ~2u; }
+    case 0x306u: { s_MCOUNTEREN = v; }
+    case 0x340u: { s_MSCRATCH = v; }
+    case 0x341u: { s_MEPC = v & ~3u; }
+    case 0x342u: { s_MCAUSE = v; }
+    case 0x343u: { s_MTVAL = v; }
+    case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); }
+    case 0x3a0u: { s_PMPCFG0 = v; }
+    case 0x3b0u: { s_PMPADDR0 = v; }
+    case 0xb00u: { s_CYCLE_LO = v; }
+    case 0xb80u: { s_CYCLE_HI = v; }
+    case 0xb02u: { s_INSTRET_LO = v; return true; }
+    case 0xb82u: { s_INSTRET_HI = v; return true; }
     default: {}
   }
   return false;
@@ -461,14 +458,14 @@ fn mulhu(a: u32, b: u32) -> u32 {
 
 // Returns false if the instruction stalled (no effect, retry later).
 fn exec() -> bool {
-  let pc = g(S_PC);
+  let pc = s_PC;
   exc = NONE;
   stall = false;
   var inst = 0u;
   let ipa = translate(pc, ACC_FETCH);
   if (exc == NONE) {
     let off = ipa - MAP_RAM;
-    if (off < g(S_RAM_SIZE)) { inst = ram[RB + (off >> 2u)]; } else { raise(1u, pc); }
+    if (off < s_RAM_SIZE) { inst = ram[RB + (off >> 2u)]; } else { raise(1u, pc); }
   }
   if (exc != NONE) { trap(exc, tval); tick(); return true; }
 
@@ -477,8 +474,8 @@ fn exec() -> bool {
   let f3 = (inst >> 12u) & 7u;
   let rs1 = (inst >> 15u) & 31u;
   let rs2 = (inst >> 20u) & 31u;
-  let a = xr(rs1);
-  let b = xr(rs2);
+  let a = X[rs1];
+  let b = X[rs2];
   let immi = u32(sx(inst) >> 20u);
   var npc = pc + 4u;
   var v = 0u;
@@ -593,34 +590,34 @@ fn exec() -> bool {
     }
     case 0x0fu: { wr = false; if (f3 > 1u) { raise(2u, inst); } }
     case 0x73u: {
-      let prv = g(S_PRIV);
+      let prv = s_PRIV;
       if (f3 == 0u) {
         wr = false;
         if (inst == 0x00000073u) {
-          if (prv == 1u && (g(S_FLAGS) & F_SBI) != 0u) { if (!sbi()) { return false; } }
+          if (prv == 1u && (s_FLAGS & F_SBI) != 0u) { if (!sbi()) { return false; } }
           else { raise(8u + prv, 0u); }
         } else if (inst == 0x00100073u) { raise(3u, pc); }
         else if (inst == 0x30200073u) {
           if (prv < 3u) { raise(2u, inst); }
           else {
-            let ms = g(S_MSTATUS);
+            let ms = s_MSTATUS;
             let mpp = (ms >> 11u) & 3u;
             var n = (ms & ~(MS_MIE | MS_MPP)) | ((ms & MS_MPIE) >> 4u) | MS_MPIE;
             if (mpp != 3u) { n = n & ~MS_MPRV; }
-            p(S_MSTATUS, n); p(S_PRIV, mpp); npc = g(S_MEPC);
+            s_MSTATUS = n; s_PRIV = mpp; npc = s_MEPC;
           }
         } else if (inst == 0x10200073u) {
-          let ms = g(S_MSTATUS);
+          let ms = s_MSTATUS;
           if (prv < 1u || (prv == 1u && (ms & MS_TSR) != 0u)) { raise(2u, inst); }
           else {
             let spp = (ms >> 8u) & 1u;
-            p(S_MSTATUS, (ms & ~(MS_SIE | MS_SPP | MS_MPRV)) | ((ms & MS_SPIE) >> 4u) | MS_SPIE);
-            p(S_PRIV, spp); npc = g(S_SEPC);
+            s_MSTATUS = (ms & ~(MS_SIE | MS_SPP | MS_MPRV)) | ((ms & MS_SPIE) >> 4u) | MS_SPIE;
+            s_PRIV = spp; npc = s_SEPC;
           }
         } else if (inst == 0x10500073u) {
-          if (prv == 0u || (prv == 1u && (g(S_MSTATUS) & MS_TW) != 0u)) { raise(2u, inst); } else { p(S_WFI, 1u); }
+          if (prv == 0u || (prv == 1u && (s_MSTATUS & MS_TW) != 0u)) { raise(2u, inst); } else { s_WFI = 1u; }
         } else if ((inst >> 25u) == 0x09u && rd == 0u) {
-          if (prv == 0u || (prv == 1u && (g(S_MSTATUS) & MS_TVM) != 0u)) { raise(2u, inst); }
+          if (prv == 0u || (prv == 1u && (s_MSTATUS & MS_TVM) != 0u)) { raise(2u, inst); }
         } else { raise(2u, inst); }
       } else if (f3 == 4u) { raise(2u, inst); }
       else {
@@ -653,8 +650,8 @@ fn exec() -> bool {
           let pa = translate(a, ACC_LOAD);
           if (exc == NONE) {
             let off = pa - MAP_RAM;
-            if (off >= g(S_RAM_SIZE)) { raise(5u, a); }
-            else { v = ram[RB + (off >> 2u)]; p(S_RES_ADDR, pa); p(S_RES_VALID, 1u); }
+            if (off >= s_RAM_SIZE) { raise(5u, a); }
+            else { v = ram[RB + (off >> 2u)]; s_RES_ADDR = pa; s_RES_VALID = 1u; }
           }
         }
       } else if (f5 != 0x03u && f5 != 0x01u && f5 != 0x00u && f5 != 0x04u && f5 != 0x0cu && f5 != 0x08u && f5 != 0x10u && f5 != 0x14u && f5 != 0x18u && f5 != 0x1cu) {
@@ -664,14 +661,14 @@ fn exec() -> bool {
         let pa = translate(a, ACC_STORE);
         if (exc == NONE) {
           let off = pa - MAP_RAM;
-          if (off >= g(S_RAM_SIZE)) { raise(7u, a); }
+          if (off >= s_RAM_SIZE) { raise(7u, a); }
           else {
             let i = RB + (off >> 2u);
             let m = ram[i];
             if (f5 == 0x03u) {
-              let ok = g(S_RES_VALID) == 1u && g(S_RES_ADDR) == pa;
+              let ok = s_RES_VALID == 1u && s_RES_ADDR == pa;
               if (ok) { ram[i] = b; }
-              p(S_RES_VALID, 0u);
+              s_RES_VALID = 0u;
               v = select(1u, 0u, ok);
             } else {
               var n = 0u;
@@ -697,12 +694,12 @@ fn exec() -> bool {
   }
 
   if (exc != NONE) { trap(exc, tval); tick(); return true; }
-  if (wr && rd != 0u) { p(rd, v); }
-  p(S_PC, npc);
+  if (wr && rd != 0u) { X[rd] = v; }
+  s_PC = npc;
   if (!instret_written) {
-    let lo = g(S_INSTRET_LO) + 1u;
-    p(S_INSTRET_LO, lo);
-    if (lo == 0u) { p(S_INSTRET_HI, g(S_INSTRET_HI) + 1u); }
+    let lo = s_INSTRET_LO + 1u;
+    s_INSTRET_LO = lo;
+    if (lo == 0u) { s_INSTRET_HI = s_INSTRET_HI + 1u; }
   }
   tick();
   return true;
@@ -712,34 +709,35 @@ fn exec() -> bool {
 fn run(@builtin(global_invocation_id) gid: vec3u) {
   let m = gid.x;
   if (m >= P.count) { return; }
-  B = m * S_WORDS;
-  RB = g(S_RAM_BASE);
-  IOB = g(S_IO_BASE);
+  load_state(m * S_WORDS);
+  RB = s_RAM_BASE;
+  IOB = s_IO_BASE;
   var n = 0u;
-  if (g(S_HALT) == 0u) {
+  if (s_HALT == 0u) {
     update_irq();
-    let tip_bit = select(0x80u, 0x20u, (g(S_FLAGS) & F_SBI) != 0u);
+    let tip_bit = select(0x80u, 0x20u, (s_FLAGS & F_SBI) != 0u);
     loop {
-      if (n >= P.budget || g(S_HALT) != 0u) { break; }
-      let chi = g(S_CYCLE_HI); let khi = g(S_MTIMECMP_HI);
-      let tip = chi > khi || (chi == khi && g(S_CYCLE_LO) >= g(S_MTIMECMP_LO));
-      p(S_MIP, select(g(S_MIP) & ~tip_bit, g(S_MIP) | tip_bit, tip));
-      let pend = g(S_MIP) & g(S_MIE);
-      if (g(S_WFI) != 0u) {
+      if (n >= P.budget || s_HALT != 0u) { break; }
+      let chi = s_CYCLE_HI; let khi = s_MTIMECMP_HI;
+      let tip = chi > khi || (chi == khi && s_CYCLE_LO >= s_MTIMECMP_LO);
+      s_MIP = select(s_MIP & ~tip_bit, s_MIP | tip_bit, tip);
+      let pend = s_MIP & s_MIE;
+      if (s_WFI != 0u) {
         if (pend == 0u) {
-          if ((g(S_MIE) & tip_bit) != 0u && !(khi == 0xffffffffu && g(S_MTIMECMP_LO) == 0xffffffffu)) {
-            p(S_CYCLE_LO, g(S_MTIMECMP_LO)); p(S_CYCLE_HI, khi);
+          if ((s_MIE & tip_bit) != 0u && !(khi == 0xffffffffu && s_MTIMECMP_LO == 0xffffffffu)) {
+            s_CYCLE_LO = s_MTIMECMP_LO; s_CYCLE_HI = khi;
             n++;
             continue;
           }
           break;
         }
-        p(S_WFI, 0u);
+        s_WFI = 0u;
       }
       if (pend != 0u && interrupt(pend)) { tick(); n++; continue; }
       if (!exec()) { break; }
       n++;
     }
   }
-  p(S_LAST_STEPS, n);
+  s_LAST_STEPS = n;
+  save_state(m * S_WORDS);
 }

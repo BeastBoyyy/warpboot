@@ -1,0 +1,6 @@
+2026-12-21T18:44:41.456Z	baseline	machines=1	instructions=2870914	ms=2020	MIPS=1.42	budget=12250
+2026-12-21T18:44:41.456Z	baseline	machines=64	instructions=183738496	ms=2976	MIPS=61.75	budget=13397
+2026-12-21T18:44:41.456Z	baseline	machines=256	instructions=734953984	ms=3001	MIPS=244.87	budget=9800
+2026-12-21T18:45:43.655Z	private-state	machines=1	instructions=2870914	ms=1140	MIPS=2.52	budget=19140
+2026-12-21T18:45:43.656Z	private-state	machines=64	instructions=183738496	ms=1040	MIPS=176.60	budget=20000
+2026-12-21T18:45:43.656Z	private-state	machines=256	instructions=734953984	ms=1072	MIPS=685.72	budget=20000

@@ -2,7 +2,7 @@
 // buffer and one IO buffer; each machine's state words say where its RAM and IO live.
 import core from './core.wgsl?raw';
 import hashSrc from './hash.wgsl?raw';
-import { S, IO_WORDS, wgslConsts } from '../ref/layout.ts';
+import { S, IO_WORDS, wgslConsts, wgslPrivateState } from '../ref/layout.ts';
 import { HASH_CHUNK, fnvWords } from '../ref/hash.ts';
 import { readBuffer } from './device.ts';
 import type { Machine } from '../ref/machine.ts';
@@ -40,7 +40,7 @@ export class GpuMachines {
   /** `patch` may rewrite the core's WGSL (used to plant bugs for the harness self-test). */
   static async create(device: GPUDevice, count: number, ramWords: number, patch?: (wgsl: string) => string): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, ramWords);
-    g.pipeline = await compile(device, patch ? patch(core) : core, 'run');
+    g.pipeline = await compile(device, wgslPrivateState() + (patch ? patch(core) : core), 'run');
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
       entries: [g.state, g.ram, g.io, g.params].map((buffer, binding) => ({ binding, resource: { buffer } })),
