@@ -63,7 +63,7 @@ export class GpuMachines {
   }
 
   /** GPU copies of reference machines, each with its own base image; with `cow`, writes go to pool pages. */
-  static async load(device: GPUDevice, refs: Machine[], o: GpuOptions & { cow?: boolean } = {}): Promise<GpuMachines> {
+  static async load(device: GPUDevice, refs: Pick<Machine, 's' | 'io' | 'ram'>[], o: GpuOptions & { cow?: boolean } = {}): Promise<GpuMachines> {
     const words = refs[0].ram.length, pages = words / 1024;
     const g = await GpuMachines.create(device, refs.length, refs.length * words, o.cow ? { pmapWords: refs.length * pages, ...o } : o);
     refs.forEach((m, i) => {

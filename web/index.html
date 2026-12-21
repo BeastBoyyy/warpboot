@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header><h1>WarpBoot</h1><span id="status">checking WebGPU…</span><span id="stats"></span></header>
+  <header><h1>WarpBoot</h1><span id="status">checking WebGPU…</span><span id="stats"></span><span id="snap" hidden><button id="save" title="Download a snapshot of the machine">Save snapshot</button><label class="btn" title="Restore a snapshot taken from the same guest image">Load snapshot<input id="load" type="file" accept=".snap" hidden></label></span></header>
   <main id="app"></main>
   <script type="module" src="./main.ts"></script>
 </body>

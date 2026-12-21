@@ -7,6 +7,7 @@ import { linuxMachine, testMachine, DEFAULT_BOOTARGS } from '../ref/boot.ts';
 import { TIMEBASE_HZ } from '../ref/dtb.ts';
 import { S } from '../ref/layout.ts';
 import { startWall } from './wall.ts';
+import { snapshotGpu, restoreGpu } from '../gpu/snapshot.ts';
 
 const status = document.getElementById('status')!;
 const stats = document.getElementById('stats')!;
@@ -53,10 +54,33 @@ async function start() {
     term.open(side);
     draw = startWall(runner, term, canvas, wallInfo);
   } else {
-    runner = await Runner.create(await GpuMachines.load(device, [template]));
+    // ?snapshot=<url> resumes a saved machine (taken from the same guest image) instead of booting.
+    const snapUrl = q.get('snapshot');
+    const snapBytes = snapUrl ? new Uint8Array(await (await fetch(snapUrl)).arrayBuffer()) : null;
+    runner = await Runner.create(snapBytes ? await restoreGpu(device, snapBytes, template.ram) : await GpuMachines.load(device, [template]));
     term.open(app);
-    runner.onOutput = (_, b) => { term.write(b); w.output += new TextDecoder().decode(b); };
+    const attach = (r: Runner) => { r.onOutput = (_, b) => { term.write(b); w.output += new TextDecoder().decode(b); }; };
+    attach(runner);
     term.onData((d) => runner.type(0, d));
+    const snapshot = () => snapshotGpu(runner.g, 0, template.ram);
+    const restore = async (bytes: Uint8Array) => {
+      const r = await Runner.create(await restoreGpu(device, bytes, template.ram));
+      attach(r); runner = w.runner = r; term.write('\r\n[snapshot restored]\r\n'); w.output += '\n[snapshot restored]\n';
+    };
+    Object.assign(w, { snapshot, restore });
+    document.getElementById('snap')!.hidden = false;
+    document.getElementById('save')!.onclick = async () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([(await snapshot()) as BlobPart]));
+      a.download = `warpboot-${new Date().toISOString().replace(/[:.]/g, '-')}.snap`;
+      a.click(); URL.revokeObjectURL(a.href);
+    };
+    const load = document.getElementById('load') as HTMLInputElement;
+    load.onchange = async () => {
+      const f = load.files?.[0];
+      if (f) try { await restore(new Uint8Array(await f.arrayBuffer())); } catch (e) { fail((e as Error).message); }
+      load.value = '';
+    };
   }
   w.runner = runner;
   term.focus();

@@ -9,3 +9,5 @@ main { padding: 1rem; }
 #app.wall { display: flex; gap: 1rem; align-items: flex-start; }
 #app.wall canvas { width: min(70vh, 55vw); height: min(70vh, 55vw); image-rendering: pixelated; border: 1px solid #1c2128; cursor: pointer; }
 .wallinfo { color: var(--dim); margin-bottom: .5rem; max-width: 720px; }
+button, .btn { font: inherit; font-size: .85rem; color: var(--fg, #c9d1d9); background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: .15rem .6rem; margin-left: .4rem; cursor: pointer; }
+button:hover, .btn:hover { border-color: #58a6ff; }

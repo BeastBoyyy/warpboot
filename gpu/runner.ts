@@ -12,6 +12,7 @@ export class Runner {
   budget = 20_000;
   dispatches = 4;
   targetMs = 8;
+  autotune = true;                    // off: fixed budget, so a run is a pure function of its input schedule
   readonly input: number[][];
   onOutput?: (machine: number, bytes: Uint8Array) => void;
   lastFrameMs = 0;
@@ -19,9 +20,11 @@ export class Runner {
   private txTail: Uint32Array;
   private rxHead: Uint32Array;
   private rxData = new Map<number, Uint32Array>();
+  private io0: Uint32Array;           // IO rings at creation (a restored snapshot may hold unread RX bytes)
 
   private constructor(g: GpuMachines, io: Uint32Array) {
     this.g = g;
+    this.io0 = io;
     this.input = Array.from({ length: g.count }, () => []);
     this.txTail = new Uint32Array(g.count);
     this.rxHead = new Uint32Array(g.count);
@@ -76,7 +79,7 @@ export class Runner {
       const free = RX_BYTES - ((head - st[m * S.WORDS + S.RXT]) >>> 0);
       if (free <= 0) continue;
       let rx = this.rxData.get(m);
-      if (!rx) { rx = new Uint32Array(RX_BYTES / 4); this.rxData.set(m, rx); }
+      if (!rx) { const o = m * IO_WORDS + IO.DATA + TX_BYTES / 4; rx = this.io0.slice(o, o + RX_BYTES / 4); this.rxData.set(m, rx); }
       const k = Math.min(free, inq.length);
       for (let i = 0; i < k; i++, head++) { const p = head & (RX_BYTES - 1), sh = (p & 3) * 8; rx[p >>> 2] = (rx[p >>> 2] & ~(0xff << sh)) | (inq[i] << sh); }
       inq.splice(0, k);
@@ -85,6 +88,7 @@ export class Runner {
       q.writeBuffer(g.io, (m * IO_WORDS + IO.RX_HEAD) * 4, new Uint32Array([head]));
     }
 
+    if (!this.autotune) return;
     const per = this.lastFrameMs / this.dispatches;
     if (per > this.targetMs * 1.5) this.budget = Math.max(1000, Math.floor(this.budget * 0.7));
     else if (per < this.targetMs * 0.7) this.budget = Math.min(2_000_000, Math.floor(this.budget * 1.25));
