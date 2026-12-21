@@ -8,6 +8,7 @@ import { TIMEBASE_HZ } from '../ref/dtb.ts';
 import { S } from '../ref/layout.ts';
 import { startWall } from './wall.ts';
 import { snapshotGpu, restoreGpu } from '../gpu/snapshot.ts';
+import { loadSnapshot } from '../ref/snapshot.ts';
 
 const status = document.getElementById('status')!;
 const stats = document.getElementById('stats')!;
@@ -38,10 +39,14 @@ async function start() {
   let draw: ((dt: number) => void) | null = null;
 
   if (wall) {
-    // Copy-on-write: all machines share the template's RAM; the pool gets what fits in one binding.
+    // Copy-on-write: all machines share one RAM image; the pool gets what fits in one binding. With
+    // ?snapshot=<url> every machine starts as a copy of that (booted) machine and shares its RAM.
+    const snapUrl = q.get('snapshot');
+    const base = snapUrl ? await loadSnapshot(new Uint8Array(await (await fetch(snapUrl)).arrayBuffer()), template.ram) : template;
     const maxBytes = device.limits.maxStorageBufferBindingSize;
-    const pool = Math.min(Math.floor((maxBytes - template.ram.byteLength) / 4096), Number(q.get('poolPages') ?? wall * 4096));
-    const g = await GpuMachines.cloneShared(device, template, wall, pool);
+    const pool = Math.min(Math.floor((maxBytes - base.ram.byteLength) / 4096), Number(q.get('poolPages') ?? wall * 4096));
+    const g = await GpuMachines.cloneShared(device, base, wall, pool);
+    Object.assign(w, { pool, allocated: () => g.allocated() });
     runner = await Runner.create(g);
     runner.pipeline = true;
     app.classList.add('wall');

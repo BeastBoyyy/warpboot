@@ -75,7 +75,7 @@ export class GpuMachines {
   }
 
   /** `count` machines that all start as copies of `template` and share its RAM as a copy-on-write base. */
-  static async cloneShared(device: GPUDevice, template: Machine, count: number, poolPages: number, patch?: (w: string) => string): Promise<GpuMachines> {
+  static async cloneShared(device: GPUDevice, template: Pick<Machine, 's' | 'io' | 'ram'>, count: number, poolPages: number, patch?: (w: string) => string): Promise<GpuMachines> {
     const words = template.ram.length, pages = words / 1024;
     const g = await GpuMachines.create(device, count, words, { poolPages, pmapWords: count * pages, patch });
     g.writeRam(0, template.ram);
