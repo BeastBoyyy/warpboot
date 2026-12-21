@@ -26,4 +26,5 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: git clone --depth 1 --recursive https://github.com/riscv-software-src/riscv-tests tools/src/riscv-tests
       - run: node tests/build-riscv-tests.mjs
-      - run: node --test --test-concurrency=1 tests/m0-gpu.test.ts tests/m2-gpu-riscv-tests.test.ts tests/m2-diff.test.ts
+      - run: RISCV_GCC=riscv64-unknown-elf-gcc node baremetal/build.mjs
+      - run: node --test --test-concurrency=1 tests/m0-gpu.test.ts tests/m2-gpu-riscv-tests.test.ts tests/m2-diff.test.ts tests/m2-diff-planted.test.ts tests/m3-baremetal.test.ts tests/m7-snapshot.test.ts
