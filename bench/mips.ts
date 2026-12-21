@@ -5,10 +5,11 @@ import { openPage } from '../tests/browser.ts';
 
 const label = process.argv[2] ?? 'run';
 const counts = (process.argv[3] ?? '1,64,256').split(',').map(Number);
+const pipeline = process.env.PIPELINE === '1';
 const { browser, page } = await openPage({ quiet: true });
 const rows: string[] = [];
 for (const n of counts) {
-  const r = await page.evaluate(async (n) => {
+  const r = await page.evaluate(async ({ n, pipeline }) => {
     const { getDevice } = await import('/gpu/device.ts');
     const { GpuMachines } = await import('/gpu/machines.ts');
     const { Runner, instret } = await import('/gpu/runner.ts');
@@ -17,6 +18,7 @@ for (const n of counts) {
     const device = await getDevice();
     const bytes = new Uint8Array(await (await fetch('/build/guest/warpmark.elf')).arrayBuffer());
     const runner = await Runner.create(await GpuMachines.load(device, Array.from({ length: n }, () => testMachine(bytes))));
+    runner.pipeline = pipeline;
     const t0 = performance.now();
     let st = runner.st, frames = 0;
     const halted = () => { for (let m = 0; m < n; m++) if (st[m * S.WORDS + S.HALT] === 0) return false; return true; };
@@ -25,7 +27,7 @@ for (const n of counts) {
     let total = 0; for (let m = 0; m < n; m++) total += instret(st, m);
     const ms = performance.now() - t0;
     return { n, total, ms, budget: runner.budget };
-  }, n);
+  }, { n, pipeline });
   const row = `${label}\tmachines=${r.n}\tinstructions=${r.total}\tms=${r.ms.toFixed(0)}\tMIPS=${(r.total / r.ms / 1e3).toFixed(2)}\tbudget=${r.budget}`;
   console.log(row); rows.push(row);
 }

@@ -11,3 +11,15 @@
 2026-12-21T18:57:52.477Z	cow-code	machines=1	instructions=2870914	ms=1197	MIPS=2.40	budget=27343
 2026-12-21T18:57:52.478Z	cow-code	machines=64	instructions=183738496	ms=1125	MIPS=163.40	budget=20000
 2026-12-21T18:57:52.478Z	cow-code	machines=256	instructions=734953984	ms=1148	MIPS=640.43	budget=20000
+2026-12-21T19:34:00.727Z	tlb-code	machines=1	instructions=2870914	ms=1334	MIPS=2.15	budget=23925
+2026-12-21T19:34:00.727Z	tlb-code	machines=64	instructions=183738496	ms=1193	MIPS=154.04	budget=20000
+2026-12-21T19:34:00.727Z	tlb-code	machines=256	instructions=734953984	ms=1184	MIPS=620.63	budget=20000
+2026-12-21T19:34:09.857Z	tlb+pipeline	machines=1	instructions=2870914	ms=1288	MIPS=2.23	budget=23925
+2026-12-21T19:34:09.857Z	tlb+pipeline	machines=64	instructions=183738496	ms=1127	MIPS=162.99	budget=20000
+2026-12-21T19:34:09.857Z	tlb+pipeline	machines=256	instructions=734953984	ms=1116	MIPS=658.86	budget=20000
+2026-12-21T19:34:19.251Z	tlb-code	machines=1	instructions=2870914	ms=1316	MIPS=2.18	budget=23925
+2026-12-21T19:34:19.251Z	tlb-code	machines=64	instructions=183738496	ms=1172	MIPS=156.77	budget=20000
+2026-12-21T19:34:19.251Z	tlb-code	machines=256	instructions=734953984	ms=1207	MIPS=609.11	budget=20000
+2026-12-21T19:34:28.433Z	tlb+pipeline	machines=1	instructions=2870914	ms=1269	MIPS=2.26	budget=26165
+2026-12-21T19:34:28.433Z	tlb+pipeline	machines=64	instructions=183738496	ms=1118	MIPS=164.33	budget=20000
+2026-12-21T19:34:28.433Z	tlb+pipeline	machines=256	instructions=734953984	ms=1124	MIPS=653.76	budget=20000

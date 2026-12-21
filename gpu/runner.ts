@@ -13,6 +13,10 @@ export class Runner {
   dispatches = 4;
   targetMs = 8;
   autotune = true;                    // off: fixed budget, so a run is a pure function of its input schedule
+  pipeline = false;                   // on: the next batch is queued before this one's state is read back
+  private inflight: Promise<Uint32Array> | null = null;
+  private current: Promise<void> = Promise.resolve();   // the frame in progress
+  private held: Promise<void> | null = null;           // set while hold() runs
   readonly input: number[][];
   onOutput?: (machine: number, bytes: Uint8Array) => void;
   lastFrameMs = 0;
@@ -42,11 +46,37 @@ export class Runner {
     for (const b of bytes) this.input[machine].push(b);
   }
 
-  async frame(): Promise<void> {
+  /** Run `fn` with no frame in progress and nothing queued on the GPU (e.g. to take a consistent snapshot). */
+  async hold<T>(fn: () => Promise<T>): Promise<T> {
+    let release!: () => void;
+    const prev = this.held;
+    this.held = new Promise((r) => { release = r; });
+    await prev;
+    await this.current;
+    if (this.inflight) await this.inflight;
+    try { return await fn(); } finally { release(); }
+  }
+
+  frame(): Promise<void> {
+    const p = (async () => { while (this.held) { const h = this.held; await h; if (this.held === h) this.held = null; } await this.step(); })();
+    this.current = p.catch(() => {});
+    return p;
+  }
+
+  private async step(): Promise<void> {
     const t0 = performance.now();
     const { g } = this, q = g.device.queue;
-    g.run(this.budget, this.dispatches);
-    const st = (this.st = await g.readState());
+    let st: Uint32Array;
+    if (this.pipeline) {
+      // Keep one batch queued behind the one being read, so the GPU never waits for the host. Host writes made
+      // while handling batch N reach the GPU before batch N+2.
+      const cur = this.inflight ?? this.kick();
+      this.inflight = this.kick();
+      st = this.st = await cur;
+    } else {
+      this.inflight = null;
+      st = this.st = await this.kick();
+    }
     this.lastFrameMs = performance.now() - t0;
 
     // Console output: only machines whose TX head moved.
@@ -92,6 +122,11 @@ export class Runner {
     const per = this.lastFrameMs / this.dispatches;
     if (per > this.targetMs * 1.5) this.budget = Math.max(1000, Math.floor(this.budget * 0.7));
     else if (per < this.targetMs * 0.7) this.budget = Math.min(2_000_000, Math.floor(this.budget * 1.25));
+  }
+
+  private kick(): Promise<Uint32Array> {
+    this.g.run(this.budget, this.dispatches);
+    return this.g.readState();
   }
 
   /** Bytes still queued for a machine's RX ring. */

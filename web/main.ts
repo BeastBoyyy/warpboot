@@ -43,6 +43,7 @@ async function start() {
     const pool = Math.min(Math.floor((maxBytes - template.ram.byteLength) / 4096), Number(q.get('poolPages') ?? wall * 4096));
     const g = await GpuMachines.cloneShared(device, template, wall, pool);
     runner = await Runner.create(g);
+    runner.pipeline = true;
     app.classList.add('wall');
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 720;
@@ -58,13 +59,15 @@ async function start() {
     const snapUrl = q.get('snapshot');
     const snapBytes = snapUrl ? new Uint8Array(await (await fetch(snapUrl)).arrayBuffer()) : null;
     runner = await Runner.create(snapBytes ? await restoreGpu(device, snapBytes, template.ram) : await GpuMachines.load(device, [template]));
+    runner.pipeline = true;
     term.open(app);
     const attach = (r: Runner) => { r.onOutput = (_, b) => { term.write(b); w.output += new TextDecoder().decode(b); }; };
     attach(runner);
     term.onData((d) => runner.type(0, d));
-    const snapshot = () => snapshotGpu(runner.g, 0, template.ram);
+    const snapshot = () => runner.hold(() => snapshotGpu(runner.g, 0, template.ram));
     const restore = async (bytes: Uint8Array) => {
       const r = await Runner.create(await restoreGpu(device, bytes, template.ram));
+      r.pipeline = true;
       attach(r); runner = w.runner = r; term.write('\r\n[snapshot restored]\r\n'); w.output += '\n[snapshot restored]\n';
     };
     Object.assign(w, { snapshot, restore });

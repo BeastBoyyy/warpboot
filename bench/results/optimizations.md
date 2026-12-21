@@ -9,6 +9,12 @@ time including readbacks. Hardware: NVIDIA RTX 4050 Laptop (6 GB), driver 621.14
 |---|---|---|---|---|---|
 | 0 | Baseline: all state read/written in the storage buffer | 1.42 | 61.75 | 244.87 | — |
 | 1 | State in private variables for the whole dispatch (load/save once) | 2.52 | 176.60 | 685.72 | yes |
+| 2 | Copy-on-write RAM support compiled in (machines here use private RAM) | 2.40 | 163.4 | 640.4 | yes (needed for M6) |
+| 3 | TLB (1 fetch + 1 data entry, store-snooped) — cost on bare metal, where nothing is translated | 2.15-2.18 | 154.0-156.8 | 609.1-620.6 | yes (pays off under Sv32, see Linux) |
+| 4 | Non-stalling readback: next batch queued before this batch's state is mapped (`runner.pipeline`) | 2.23-2.26 | 163.0-164.3 | 653.8-658.9 | yes (page default) |
+
+Rows 3-4 are two alternating runs each (`node bench/mips.ts tlb-code`, `PIPELINE=1 node bench/mips.ts tlb+pipeline`);
+the TLB's bare-metal cost is the store snoop in `ram_wr` plus the extra branch in `translate`.
 
 Experiments that changed nothing or made it worse (not kept):
 
