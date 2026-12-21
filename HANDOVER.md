@@ -11,13 +11,13 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 | M0 Setup (Vite+TS, headless WebGPU) | done: `npm test` GPU no-op kernel on RTX 4050 |
 | M1 Reference interpreter | done: 83/83 riscv-tests (rv32ui/um/ua/mi/si, p env) |
 | M2 GPU core + differential | done: 83/83 on GPU; 1.024e8 random-program steps, 0 mismatches (bench/results/diff-random.log) |
-| M3 Bare metal on GPU | not started |
-| M4 Linux | not started |
-| M5 Interactive | not started |
-| M6 Many machines | not started |
-| M7 Snapshots | not started |
-| M8 Performance | not started |
-| M9 Showcase / publish | not started |
+| M3 Bare metal on GPU | done: hello + warpmark on GPU, output and instret identical to the reference; page terminal shows it (bench/results/m3-baremetal.log) |
+| M4 Linux | waiting for the kernel build (Actions run 50876373782, musl toolchain); tests ready: `tests/m4-linux.test.ts`, `bench/boot-ref.ts` |
+| M5 Interactive | test ready: `tests/m5-interactive.test.ts` (needs the kernel) |
+| M6 Many machines | bare metal done: copy-on-write RAM, wall view, 1,024 warpmark machines in the page (docs/media/wall-baremetal-1024.png); scaling CSV + SVG up to 4,096 (bench/results/scaling-nvidia-lovelace.*). Linux 1,024 pending |
+| M7 Snapshots | done on bare metal: GPU save/restore, page buttons + `?snapshot=`; determinism test (restored fresh page + fresh boot match console, state, RAM hash) — `tests/m7-snapshot.test.ts`, `tests/m7-page.test.ts`. Linux run (`GUEST=linux`) pending |
+| M8 Performance | in progress: private-state (kept, 1.8-2.8x), robustness off (no change), FXC (worse), TLB (correct, 0 mismatches incl. paging programs; speed to measure on Linux) — bench/results/optimizations.md |
+| M9 Showcase / publish | prior-art search done (docs/prior-art.md), THIRD_PARTY.md drafted; README/report/publish.ps1 not started |
 
 ## Machine inventory (2026-12-21)
 
@@ -41,7 +41,14 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 - M0: `node --test tests/m0-gpu.test.ts`
 - M1: `node --test tests/m1-ref.test.ts`
 - M2: `node --test tests/m2-gpu-riscv-tests.test.ts tests/m2-diff.test.ts tests/m2-diff-planted.test.ts`
-  (size of the random diff: env DIFF_MACHINES, DIFF_CHUNK, DIFF_CHUNKS, DIFF_SEED)
+  (size of the random diff: env DIFF_MACHINES, DIFF_CHUNK, DIFF_CHUNKS, DIFF_SEED; DIFF_COW=1 copy-on-write,
+  DIFF_PAGING=1 random programs with live Sv32 page tables)
+- Bare-metal guests: `node baremetal/build.mjs` (hello, warpmark, warpmark-loop, rsh → build/guest/*.elf)
+- M3: `node --test tests/m3-baremetal.test.ts tests/m3-page.test.ts`
+- M4/M5 (need build/guest/Image): `node --test tests/m4-linux.test.ts`, `node --test tests/m5-interactive.test.ts`; `node bench/boot-ref.ts`
+- M6: `node --test tests/m6-wall-baremetal.test.ts`; `node bench/scaling.ts`; page `?wall=1024&elf=./warpmark-loop.elf&ram=1`
+- M7: `node --test tests/m7-snapshot.test.ts tests/m7-page.test.ts` (GUEST=linux for the Linux variant)
+- Benchmarks: `node bench/mips.ts`, `node bench/scaling.ts` (results in bench/results/)
 - Dev page: `npm run dev` (Vite, web/)
 - Kernel/userland: GitHub Actions workflow `kernel` runs `kernel/build.sh`; fetch with `gh run download <run-id> -n guest -D build/guest`
 - Python one-off edits on this PC: set `PYTHONUTF8=1` (default cp1252 breaks on UTF-8 files and truncated a file once).
@@ -60,6 +67,21 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 - Sv32 with A/D bits faulted (Svade); Linux handles it, riscv-tests' dirty test accepts it. ASIDLEN = 0.
 - Misaligned loads/stores are done in hardware (byte by byte); AMOs/LR/SC trap when misaligned.
 - PMP: pmpcfg0/pmpaddr0 stored, not enforced; other PMP regs, triggers, hpm counters read as zero.
+- Kernel build: Buildroot 2026.11 with **musl** (glibc needs headers >= 5.4 for RV32 and Buildroot fell back to
+  uClibc-ng, whose libm needs F); Linux 6.12.123 from allnoconfig + `kernel/linux.fragment`, initramfs built in,
+  uncompressed Image. `make legal-info` output + Linux source tarball = `gpl-sources.tar.gz` (release asset).
+- GPU core keeps the machine state in private variables for a whole dispatch (2-3x faster than storage access).
+- Copy-on-write RAM: one shared base image, atomic page-pool allocator, per-machine page map, silent stores
+  (value unchanged) never copy. Pool exhaustion halts the machine with HALT_OOM, never corrupts.
+- Runner: host reads the state buffer each frame; state words TXH/RXT mirror ring heads so the host fetches
+  console bytes only from machines that printed; budget auto-tuned to ~8 ms per dispatch (off for determinism runs).
+- TLB: one fetch + one data entry, dropped on any store to a page its PTEs came from and on satp writes, so it
+  is invisible to the guest (the reference has none). Random programs have a paging mode that rewrites live PTEs;
+  removing the snoop is caught by the harness (tests/m2-diff-planted.test.ts).
+- Snapshots: state + IO + RAM pages that differ from the boot image, deflate (CompressionStream). Restore needs
+  the same guest image (checked by hash).
+- Prior art (docs/prior-art.md): LinuxOnCUDA runs hundreds of NOMMU Linux machines on CUDA, so "many Linux
+  machines on one GPU" is not claimed as new; no WebGPU/WGSL CPU emulator was found.
 - Bug found by the differential harness and fixed: the WGSL MMIO read used 0xffffffff as a "no device" sentinel,
   colliding with a real register value (mtimecmp). Now a separate flag.
 
