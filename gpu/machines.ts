@@ -1,8 +1,18 @@
 // Host side of the GPU machines: buffers, pipeline, dispatch. N machines share one state buffer, one RAM
 // buffer and one IO buffer; each machine's state words say where its RAM and IO live.
 import core from './core.wgsl?raw';
+import hashSrc from './hash.wgsl?raw';
 import { S, IO_WORDS, wgslConsts } from '../ref/layout.ts';
+import { HASH_CHUNK, fnvWords } from '../ref/hash.ts';
 import { readBuffer } from './device.ts';
+
+async function compile(device: GPUDevice, code: string, entryPoint: string): Promise<GPUComputePipeline> {
+  const module = device.createShaderModule({ code: wgslConsts() + code });
+  const info = await module.getCompilationInfo();
+  const errors = info.messages.filter((m) => m.type === 'error');
+  if (errors.length) throw new Error('WGSL: ' + errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
+  return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
+}
 
 export class GpuMachines {
   readonly state: GPUBuffer;
@@ -11,6 +21,7 @@ export class GpuMachines {
   private params: GPUBuffer;
   private pipeline!: GPUComputePipeline;
   private bind!: GPUBindGroup;
+  private hashPipeline?: GPUComputePipeline;
   readonly device: GPUDevice;
   readonly count: number;
 
@@ -25,13 +36,10 @@ export class GpuMachines {
   }
 
   /** `ramWords` is the total RAM buffer size; machines' S.RAM_BASE/S.IO_BASE must be set by the caller. */
-  static async create(device: GPUDevice, count: number, ramWords: number): Promise<GpuMachines> {
+  /** `patch` may rewrite the core's WGSL (used to plant bugs for the harness self-test). */
+  static async create(device: GPUDevice, count: number, ramWords: number, patch?: (wgsl: string) => string): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, ramWords);
-    const module = device.createShaderModule({ code: wgslConsts() + core });
-    const info = await module.getCompilationInfo();
-    const errors = info.messages.filter((m) => m.type === 'error');
-    if (errors.length) throw new Error('WGSL: ' + errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
-    g.pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'run' } });
+    g.pipeline = await compile(device, patch ? patch(core) : core, 'run');
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
       entries: [g.state, g.ram, g.io, g.params].map((buffer, binding) => ({ binding, resource: { buffer } })),
@@ -55,6 +63,27 @@ export class GpuMachines {
       pass.end();
     }
     this.device.queue.submit([enc.finish()]);
+  }
+
+  /** ref/hash.ts ramHash of every machine's RAM, computed on the GPU. `ramWordsPer` = largest machine RAM. */
+  async ramHashes(ramWordsPer: number): Promise<number[]> {
+    const d = this.device, chunks = Math.ceil(ramWordsPer / HASH_CHUNK);
+    this.hashPipeline ??= await compile(d, hashSrc, 'hash');
+    const out = d.createBuffer({ size: this.count * chunks * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const hp = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    d.queue.writeBuffer(hp, 0, new Uint32Array([chunks, HASH_CHUNK, 0, 0]));
+    const bind = d.createBindGroup({ layout: this.hashPipeline.getBindGroupLayout(0),
+      entries: [this.state, this.ram, out, hp].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    const enc = d.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(this.hashPipeline); pass.setBindGroup(0, bind);
+    pass.dispatchWorkgroups(Math.ceil(chunks / 64), this.count);
+    pass.end();
+    d.queue.submit([enc.finish()]);
+    const h = await readBuffer(d, out);
+    out.destroy(); hp.destroy();
+    const st = await this.readState();
+    return Array.from({ length: this.count }, (_, m) => fnvWords(h.subarray(m * chunks, m * chunks + Math.ceil(st[m * S.WORDS + S.RAM_SIZE] / 4 / HASH_CHUNK))));
   }
 
   readState(): Promise<Uint32Array> { return readBuffer(this.device, this.state); }

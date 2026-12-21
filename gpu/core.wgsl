@@ -24,6 +24,7 @@ var<private> IOB: u32;    // IO base (words)
 var<private> exc: u32;    // pending exception cause, NONE if none
 var<private> tval: u32;
 var<private> stall: bool;
+var<private> no_dev: bool;  // set by mmio_read when no device answers (any u32 is a valid register value)
 
 fn g(i: u32) -> u32 { return st[B + i]; }
 fn p(i: u32, v: u32) { st[B + i] = v; }
@@ -141,7 +142,7 @@ fn load_aligned(va: u32, size: u32) -> u32 {
     return (w >> ((off & 3u) << 3u)) & m;
   }
   let v = mmio_read(pa);
-  if (v == NONE) { raise(5u, va); return 0u; }
+  if (no_dev) { raise(5u, va); return 0u; }
   return v;
 }
 
@@ -220,6 +221,7 @@ fn update_irq() {
 }
 
 fn mmio_read(pa: u32) -> u32 {
+  no_dev = false;
   var off = pa - MAP_UART;
   if (off < MAP_UART_SIZE) {
     let dlab = (g(S_UART_LCR) & 0x80u) != 0u;
@@ -269,7 +271,8 @@ fn mmio_read(pa: u32) -> u32 {
     }
     return 0u;
   }
-  return NONE;
+  no_dev = true;
+  return 0u;
 }
 
 fn mmio_write(pa: u32, val: u32) -> bool {
