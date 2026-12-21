@@ -12,7 +12,7 @@ test('page: save snapshot, restore, machine rewinds', { timeout: 120_000 }, asyn
     await page.locator('.xterm').click();
     await page.keyboard.type('abc\n');
     await waitOut('line 1 ');
-    const snap = await page.evaluate(async () => Array.from(await (window as any).warpboot.snapshot()));
+    const snap = await page.evaluate(async () => Array.from(await (window as any).warpboot.snapshot()) as number[]);
     await page.keyboard.type('def\n');
     await waitOut('line 2 ');
     await page.evaluate(async (s) => (window as any).warpboot.restore(new Uint8Array(s)), snap);

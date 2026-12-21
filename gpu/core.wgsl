@@ -29,6 +29,14 @@ var<private> tval: u32;
 var<private> stall: bool;
 var<private> no_dev: bool;  // set by mmio_read when no device answers (any u32 is a valid register value)
 
+// Translation cache, invisible to the guest: one entry for fetches, one for data. An entry keeps the leaf PTE
+// of a successful walk and the RAM pages its PTEs were read from; any store to one of those pages, or a satp
+// write, drops it, so every access sees exactly what a fresh walk would (the reference has no cache, and the
+// differential harness checks the two agree). Hardware never writes PTEs (Svade), and the cache lives only
+// for one dispatch.
+struct Tlb { va: u32, pte: u32, lvl: u32, p1: u32, p0: u32 }  // lvl 2 = empty
+var<private> TLB: array<Tlb, 2>;
+
 fn sx(v: u32) -> i32 { return bitcast<i32>(v); }
 
 fn raise(cause: u32, tv: u32) { if (exc == NONE) { exc = cause; tval = tv; } }
@@ -103,6 +111,8 @@ fn ram_rd(off: u32) -> u32 { return ram[ram_index(off)]; }
 
 // Copy-on-write store: the first store that changes a shared base page copies it into a pool page.
 fn ram_wr(off: u32, w: u32) {
+  let pg = off >> 12u;
+  for (var k = 0u; k < 2u; k++) { if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; } }
   var i = ram_index(off);
   if (s_PMAP_BASE != NONE && i < P.pool_base) {
     if (ram[i] == w) { return; }  // silent store: nothing to copy
@@ -126,9 +136,15 @@ fn translate(va: u32, acc: u32) -> u32 {
   if (acc != ACC_FETCH && (ms & MS_MPRV) != 0u && prv == 3u) { prv = (ms >> 11u) & 3u; }
   let satp = s_SATP;
   if (prv == 3u || (satp >> 31u) == 0u) { return va; }
-  var ppn = satp & 0x3fffffu;
+  let ti = select(1u, 0u, acc == ACC_FETCH);
+  let e = TLB[ti];
   var pte = 0u;
   var level = 1u;
+  if ((e.lvl == 0u && (va >> 12u) == (e.va >> 12u)) || (e.lvl == 1u && (va >> 22u) == (e.va >> 22u))) {
+    pte = e.pte; level = e.lvl;
+  } else {
+  var ppn = satp & 0x3fffffu;
+  var p1 = 0u;
   loop {
     if (ppn >= 0x100000u) { raise(af_cause(acc), va); return 0u; }
     var vpn = (va >> 12u) & 0x3ffu;
@@ -137,11 +153,16 @@ fn translate(va: u32, acc: u32) -> u32 {
     let off = pa - MAP_RAM;
     if (off >= s_RAM_SIZE) { raise(af_cause(acc), va); return 0u; }
     pte = ram_rd(off);
+    if (level == 1u) { p1 = off >> 12u; }
     if ((pte & 1u) == 0u || (pte & 6u) == 4u) { raise(pf_cause(acc), va); return 0u; }
-    if ((pte & 0xau) != 0u) { break; }
+    if ((pte & 0xau) != 0u) {
+      TLB[ti] = Tlb(va, pte, level, p1, off >> 12u);  // checks below run on hits too
+      break;
+    }
     if (level == 0u) { raise(pf_cause(acc), va); return 0u; }
     ppn = pte >> 10u;
     level = 0u;
+  }
   }
   if ((pte & 0x10u) != 0u) {
     if (prv == 1u && (acc == ACC_FETCH || (ms & MS_SUM) == 0u)) { raise(pf_cause(acc), va); return 0u; }
@@ -449,7 +470,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x142u: { s_SCAUSE = v; }
     case 0x143u: { s_STVAL = v; }
     case 0x144u: { let m = s_MIDELEG & 2u; s_MIP = (s_MIP & ~m) | (v & m); }
-    case 0x180u: { s_SATP = v & 0x803fffffu; }
+    case 0x180u: { s_SATP = v & 0x803fffffu; TLB[0].lvl = 2u; TLB[1].lvl = 2u; }
     case 0x300u: {
       var w = MSTATUS_W;
       if (((v >> 11u) & 3u) == 2u) { w = w & ~MS_MPP; }
@@ -738,6 +759,7 @@ fn run(@builtin(global_invocation_id) gid: vec3u) {
   let m = gid.x;
   if (m >= P.count) { return; }
   load_state(m * S_WORDS);
+  TLB[0].lvl = 2u; TLB[1].lvl = 2u;
   RB = s_RAM_BASE;
   IOB = s_IO_BASE;
   var n = 0u;

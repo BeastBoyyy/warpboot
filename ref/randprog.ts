@@ -36,12 +36,23 @@ const CSRS_RW = [0x340, 0x140, 0x343, 0x143, 0x142, 0x342, 0x180, 0x302, 0x303, 
   0x300, 0x100, 0xb00, 0xb02, 0xb80, 0xb82, 0x3a0, 0x3b0, 0x3a1, 0x7a0];
 const CSRS_RO = [0xc00, 0xc01, 0xc02, 0xc80, 0xc81, 0xc82, 0x301, 0xf14, 0xf11, 0xc03, 0x123, 0x7c0];
 
-export function randomProgram(seed: number, bodyLen = 3000): Machine {
+// Paging mode: Sv32 tables at L1 = 0x8000b000, L0 = 0x8000c000, both inside the x30 data window, so ordinary
+// stores rewrite live PTEs: L0 entries, and L1[0x200] (at x30 - 2048), the superpage the code runs from.
+// Identity superpages cover RAM and the devices; VA 0x40000000..0x4000ffff goes through L0 entries with random
+// flags, some of which map the page tables themselves. x27 = satp value, x26 = the code superpage's PTE,
+// x25 = VA base for paged accesses.
+const L1 = 0x8000b000, L0 = 0x8000c000, PAGED_VA = 0x40000000;
+const SATP_ON = (0x80000000 | (L1 >>> 12)) >>> 0;
+
+export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boolean } = {}): Machine {
   const r = rng(seed);
   const pick = <T>(a: T[]) => a[r(a.length)];
   const reg = () => r(32);
-  const dst = () => 1 + r(29); // x1..x29; x30 = data base, x31 = trap handlers' scratch
+  const paging = !!opts.paging;
+  // x1..x29 (paging: x1..x24); x30 = data base, x31 = trap handlers' scratch, paging: x25..x27 reserved
+  const dst = () => 1 + r(paging ? 24 : 29);
   const w: number[] = [];
+  const codePte = ((((MAP.RAM >>> 12) << 10) | 0xcf | (paging && r(2) ? 0x10 : 0)) >>> 0);
 
   // Prologue: trap vectors, data base, sepc, random registers.
   const handlerAt = 3 + 3 + 2 + 3 + 29 * 2 + 1;  // index of the M handler: after the prologue below
@@ -50,11 +61,16 @@ export function randomProgram(seed: number, bodyLen = 3000): Machine {
   w.push(...li(30, DATA));
   const bodyAt = handlerAt + 9 + 4;
   w.push(...li(31, MAP.RAM + bodyAt * 4)); w.push(itype(0x141, 31, 1, 0, 0x73));               // csrw sepc
-  for (let i = 1; i <= 29; i++) w.push(...li(i, r(3) ? pick(INTERESTING) : r(0x7fffffff) * (r(2) ? 1 : -1)));
+  for (let i = 1; i <= 29; i++) {
+    const v = paging && i === 27 ? SATP_ON : paging && i === 26 ? codePte : paging && i === 25 ? PAGED_VA + (r(16) << 12) : r(3) ? pick(INTERESTING) : r(0x7fffffff) * (r(2) ? 1 : -1);
+    w.push(...li(i, v));
+  }
   w.push(jtype((bodyAt - w.length) * 4, 0));
   if (w.length !== handlerAt) throw new Error('prologue layout');
-  // M handler: skip the instruction, return to M.
-  w.push(itype(0x341, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x341, 31, 1, 0, 0x73),
+  // M handler: skip the instruction, return to M (paging mode: clear MPP[1], i.e. return to S, or U if from U).
+  if (paging) w.push(itype(0x341, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x341, 31, 1, 0, 0x73),
+    utype(1, 31, 0x37), itype(0x300, 31, 3, 0, 0x73), 0x30200073, 0, 0, 0);
+  else w.push(itype(0x341, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x341, 31, 1, 0, 0x73),
     utype(2, 31, 0x37), itype(-0x800, 31, 0, 31, 0x13), itype(0x300, 31, 2, 0, 0x73), 0x30200073, 0, 0);
   // S handler: skip the instruction, return.
   w.push(itype(0x141, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x141, 31, 1, 0, 0x73), 0x10200073);
@@ -71,8 +87,18 @@ export function randomProgram(seed: number, bodyLen = 3000): Machine {
       const imm = f3 === 1 ? r(32) : f3 === 5 ? r(32) | (r(2) << 10) : r(4096);
       w.push(itype(imm, reg(), f3, dst(), 0x13));
     } else if (k < 45) w.push(utype(r(1 << 20), dst(), r(2) ? 0x37 : 0x17));
-    else if (k < 55) w.push(itype(r(4096), 30, pick([0, 1, 2, 4, 5]), dst(), 0x03));
-    else if (k < 63) w.push(stype(r(4096) - 2048, reg(), 30, r(3)));
+    else if (k < 55) {
+      if (paging && r(2)) { if (r(3) === 0) w.push(utype((PAGED_VA >>> 12) + r(16), 25, 0x37)); w.push(itype(r(4096), 25, pick([0, 1, 2, 4, 5]), dst(), 0x03)); }
+      else w.push(itype(r(4096), 30, pick([0, 1, 2, 4, 5]), dst(), 0x03));
+    } else if (k < 63) {
+      if (paging && r(3) === 0) w.push(stype(r(4) ? r(16) * 4 : r(4096) - 2048, reg(), r(2) ? 30 : 25, r(4) ? 2 : r(2)));  // PTE words / paged page
+      else w.push(stype(r(4096) - 2048, reg(), 30, r(3)));
+    }
+    else if (paging && k < 66 && r(2)) { // paged access: move x25 to one of the 16 L0 pages, then load or store
+      w.push(utype((PAGED_VA >>> 12) + r(16), 25, 0x37));
+      if (r(2)) w.push(stype(r(4096) - 2048, reg(), 25, r(3))); else w.push(itype(r(4096), 25, pick([0, 1, 2, 4, 5]), dst(), 0x03));
+    } else if (paging && k < 68 && r(2)) w.push(itype(0x180, r(4) ? 27 : 0, 1, 0, 0x73)); // csrw satp, x27 / x0
+    else if (paging && k < 68) w.push(stype(-2048, r(4) ? 26 : reg(), 30, 2));                // rewrite the code superpage PTE
     else if (k < 66) { // AMO
       w.push(itype((r(4096) - 2048) & ~3, 30, 0, 29, 0x13));
       w.push(rtype((pick([1, 0, 4, 12, 8, 16, 20, 24, 28]) << 2) | r(4), reg(), 29, 2, dst(), 0x2f));
@@ -112,6 +138,18 @@ export function randomProgram(seed: number, bodyLen = 3000): Machine {
   const m = new Machine(RAND_RAM);
   m.ram.set(w);
   for (let i = 0; i < 4096; i++) m.ram[(DATA - MAP.RAM - 2048) / 4 + i] = r(0xffffffff) ^ (r(0x10000) << 16);
+  if (paging) {
+    const pte = (pa: number, f: number) => (((pa >>> 12) << 10) | f) >>> 0;
+    const l1 = (L1 - MAP.RAM) / 4, l0 = (L0 - MAP.RAM) / 4;
+    m.ram.fill(0, l1, l1 + 1024); m.ram.fill(0, l0 + 16, l0 + 1024);
+    for (const pa of [MAP.UART, MAP.CLINT, MAP.PLIC]) m.ram[l1 + (pa >>> 22)] = pte(pa, 0xcf | (r(2) * 0x10));
+    m.ram[l1 + (MAP.RAM >>> 22)] = codePte;
+    m.ram[l1 + (PAGED_VA >>> 22)] = pte(L0, 1);
+    for (let i = 0; i < 16; i++) {
+      const page = r(4) ? 11 + r(5) : r(16);                     // mostly data / page-table pages
+      m.ram[l0 + i] = pte(MAP.RAM + page * 4096, r(8) ? (0xc1 | (r(8) << 1) | (r(2) << 4)) : r(256));
+    }
+  }
   m.s[S.PC] = MAP.RAM;
   return m;
 }

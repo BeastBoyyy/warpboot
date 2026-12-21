@@ -23,3 +23,23 @@ test('harness catches a planted MULHU bug', async () => {
     await browser.close();
   }
 });
+
+test('harness catches a stale-TLB bug (store snoop removed)', async () => {
+  const { browser, page } = await openPage();
+  try {
+    const r = await page.evaluate(async () => {
+      const { getDevice } = await import('/gpu/device.ts');
+      const { diffRun } = await import('/gpu/diff.ts');
+      const { randomProgram } = await import('/ref/randprog.ts');
+      const device = await getDevice();
+      const refs = Array.from({ length: 256 }, (_, i) => randomProgram(1 + i, 3000, { paging: true }));
+      // Planted bug: stores to page-table pages no longer drop cached translations.
+      const patch = (w: string) => w.replace('if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; }', '');
+      return diffRun(device, refs, { chunk: 10000, chunks: 20, patch });
+    });
+    console.log(r.mismatch);
+    assert.ok(r.mismatch, 'planted bug not detected');
+  } finally {
+    await browser.close();
+  }
+});
