@@ -7,7 +7,7 @@ import { stripTypeScriptTypes } from 'node:module';
 const ROOT = new URL('../', import.meta.url);
 export const ORIGIN = 'http://warpboot.localhost';
 // --use-angle=d3d11 is what gets the NVIDIA adapter instead of SwiftShader in headless Chromium on Windows.
-export const GPU_ARGS = ['--enable-unsafe-webgpu', '--use-angle=d3d11', '--disable-gpu-watchdog'];
+export const GPU_ARGS = ['--enable-unsafe-webgpu', '--use-angle=d3d11', '--disable-gpu-watchdog', ...(process.env.GPU_EXTRA_ARGS?.split(' ').filter(Boolean) ?? [])];
 
 const MIME: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm' };
 
@@ -30,4 +30,17 @@ export async function openPage(opts: { channel?: string; quiet?: boolean } = {})
   });
   await page.goto(`${ORIGIN}/`);
   return { browser, page };
+}
+
+/** The real page (web/) served by Vite's dev server, opened in headless Chromium with WebGPU. */
+export async function openApp(query = ''): Promise<{ browser: Browser; page: Page; close: () => Promise<void> }> {
+  const { createServer } = await import('vite');
+  const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+  await server.listen();
+  const url = server.resolvedUrls!.local[0];
+  const browser = await chromium.launch({ headless: true, args: GPU_ARGS });
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => console.log('[page error]', e.message));
+  await page.goto(url + query);
+  return { browser, page, close: async () => { await browser.close(); await server.close(); } };
 }

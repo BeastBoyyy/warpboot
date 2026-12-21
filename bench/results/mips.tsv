@@ -4,3 +4,7 @@
 2026-12-21T18:45:43.655Z	private-state	machines=1	instructions=2870914	ms=1140	MIPS=2.52	budget=19140
 2026-12-21T18:45:43.656Z	private-state	machines=64	instructions=183738496	ms=1040	MIPS=176.60	budget=20000
 2026-12-21T18:45:43.656Z	private-state	machines=256	instructions=734953984	ms=1072	MIPS=685.72	budget=20000
+2026-12-21T18:47:58.954Z	exp-norobust	machines=1	instructions=2870914	ms=1200	MIPS=2.39	budget=19140
+2026-12-21T18:47:58.954Z	exp-norobust	machines=256	instructions=734953984	ms=1111	MIPS=661.82	budget=20000
+2026-12-21T18:53:38.168Z	exp-fxc	machines=1	instructions=2870914	ms=1493	MIPS=1.92	budget=21875
+2026-12-21T18:53:38.168Z	exp-fxc	machines=256	instructions=734953984	ms=1454	MIPS=505.40	budget=17500

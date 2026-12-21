@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import { getDevice, adapterInfo } from '../gpu/device.ts';
 import { GpuMachines } from '../gpu/machines.ts';
 import { Runner, instret } from '../gpu/runner.ts';
-import { linuxMachine, DEFAULT_BOOTARGS } from '../ref/boot.ts';
+import { linuxMachine, testMachine, DEFAULT_BOOTARGS } from '../ref/boot.ts';
 import { TIMEBASE_HZ } from '../ref/dtb.ts';
 import { S } from '../ref/layout.ts';
 
@@ -23,10 +23,12 @@ async function start() {
   term.open(document.getElementById('app')!);
   term.focus();
 
-  const resp = await fetch(q.get('image') ?? './Image');
+  // ?elf=<file> runs a bare-metal ELF (M-mode, UART); default: the Linux Image (kernel + initramfs).
+  const elf = q.get('elf');
+  const resp = await fetch(elf ?? q.get('image') ?? './Image');
   if (!resp.ok) { fail(`guest image not found (${resp.status}); build it with kernel/build.sh`); return; }
-  const image = new Uint8Array(await resp.arrayBuffer());
-  const m = linuxMachine(image, undefined, q.get('bootargs') ?? DEFAULT_BOOTARGS);
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const m = elf ? testMachine(bytes) : linuxMachine(bytes, undefined, q.get('bootargs') ?? DEFAULT_BOOTARGS);
   const g = await GpuMachines.load(device, [m]);
   const runner = new Runner(g);
   (window as any).warpboot = { runner, term, output: '' };
