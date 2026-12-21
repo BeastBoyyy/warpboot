@@ -275,4 +275,4 @@ release.
 ## How to cite
 
 See [CITATION.cff](CITATION.cff) (GitHub shows a "Cite this repository" button). The technical report is
-[docs/report.md](docs/report.md).
+[docs/technical-report.md](docs/technical-report.md).

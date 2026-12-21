@@ -17,7 +17,7 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 | M6 Many machines | done: bare metal scaling CSV + SVG; Linux: 1,024 and 4,096 clones of a booted snapshot all run `hello` correctly (tests/m6-wall-linux.test.ts, bench/results/linux-wall.log); fresh-boot maximum 320 machines (6.2 MB each, 2 GiB pool binding; 400 → all HALT_OOM) |
 | M7 Snapshots | done: bare metal and Linux (`GUEST=linux`: 1.56 MB snapshot; A/B/C console 0xf0461e68, RAM 0x2063bb63, state equal; bench/results/m7-snapshot.log) |
 | M8 Performance | 12 C5 items measured, kept or dropped (bench/results/optimizations.md): private state, workgroup registers, fetch cache, TLB, pipelined readback kept; icache variants dropped; budget, IRQ-check bound measured. Linux-side TLB effect still to measure |
-| M9 Showcase / publish | prior art, THIRD_PARTY, header SVG, harness GIF, README draft, report draft (docs/report.md), publish.ps1, CITATION.cff, fetch-guest done; Linux numbers, hero GIF, quickstart-on-fresh-clone, publish run pending. CI green incl. GPU tests on SwiftShader |
+| M9 Showcase / publish | prior art, THIRD_PARTY, header SVG, harness GIF, README draft, report draft (docs/technical-report.md), publish.ps1, CITATION.cff, fetch-guest done; Linux numbers, hero GIF, quickstart-on-fresh-clone, publish run pending. CI green incl. GPU tests on SwiftShader |
 
 ## Machine inventory (2026-12-21)
 

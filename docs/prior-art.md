@@ -48,3 +48,16 @@ are listed with what they returned. Repository facts below come from each projec
 
 No code from these projects was read while writing ours or copied into this repository; they are credited in
 the README's "Prior work and credits" section.
+
+## Paper or technical report?
+
+The brief allows a research paper only if a contribution is new according to this search and backed by our
+measurements. We wrote a technical report (`docs/technical-report.md`) instead, for two reasons:
+
+- What distinguishes WarpBoot from the projects above (a WebGPU/WGSL target, MMU Linux, copy-on-write sharing,
+  state-level lockstep checking) is a combination of known techniques, not a new method. The many-machines
+  scaling study has a close predecessor in LinuxOnCUDA, and determinism on GPUs follows from the design
+  (time counted in steps) rather than from a new result.
+- The search behind "we did not find a WebGPU CPU emulator" is five queries on one day, mostly on the web and
+  GitHub, with one arXiv query and no Google Scholar or Semantic Scholar search. That is enough for the README's
+  careful wording; it is not enough to support novelty claims in a paper.
