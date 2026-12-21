@@ -5,6 +5,7 @@ import hashSrc from './hash.wgsl?raw';
 import { S, IO_WORDS, wgslConsts } from '../ref/layout.ts';
 import { HASH_CHUNK, fnvWords } from '../ref/hash.ts';
 import { readBuffer } from './device.ts';
+import type { Machine } from '../ref/machine.ts';
 
 async function compile(device: GPUDevice, code: string, entryPoint: string): Promise<GPUComputePipeline> {
   const module = device.createShaderModule({ code: wgslConsts() + code });
@@ -43,6 +44,17 @@ export class GpuMachines {
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
       entries: [g.state, g.ram, g.io, g.params].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
+    return g;
+  }
+
+  /** GPU copies of reference machines (each with its own RAM; their RAM_BASE/IO_BASE are set here). */
+  static async load(device: GPUDevice, refs: Machine[], patch?: (wgsl: string) => string): Promise<GpuMachines> {
+    const words = refs[0].ram.length;
+    const g = await GpuMachines.create(device, refs.length, refs.length * words, patch);
+    refs.forEach((m, i) => {
+      m.s[S.RAM_BASE] = i * words; m.s[S.IO_BASE] = i * IO_WORDS;
+      g.writeState(i, m.s); g.writeIo(i, m.io); g.writeRam(i * words, m.ram);
     });
     return g;
   }

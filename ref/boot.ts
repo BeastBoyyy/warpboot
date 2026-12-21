@@ -1,7 +1,8 @@
 // Building machines for the programs we run: riscv-tests ELFs (M-mode, tohost) and, later, Linux.
 import { parseElf, loadInto } from './elf.ts';
 import { Machine } from './machine.ts';
-import { S, MAP } from './layout.ts';
+import { S, MAP, F_SBI } from './layout.ts';
+import { buildDtb, machineDt } from './dtb.ts';
 
 export const TEST_RAM = 1 << 20;
 
@@ -12,5 +13,31 @@ export function testMachine(elfBytes: Uint8Array, ramBytes = TEST_RAM): Machine 
   loadInto(elf, m.ram, MAP.RAM);
   m.s[S.PC] = elf.entry;
   m.s[S.TOHOST] = elf.symbols.get('tohost') ?? 0;
+  return m;
+}
+
+export const LINUX_RAM = 64 << 20;
+export const DEFAULT_BOOTARGS = 'console=ttyS0 earlycon=sbi';
+
+/**
+ * A machine ready to boot a Linux `Image` (kernel + built-in initramfs) the way firmware would leave it:
+ * S-mode at the image start, a0 = hart id, a1 = our DTB at the top of RAM, traps delegated to S like
+ * OpenSBI does, SBI served by the machine itself.
+ */
+export function linuxMachine(image: Uint8Array, ramBytes = LINUX_RAM, bootargs = DEFAULT_BOOTARGS): Machine {
+  const m = new Machine(ramBytes, F_SBI);
+  const bytes = new Uint8Array(m.ram.buffer);
+  bytes.set(image, 0);
+  const dtb = buildDtb(machineDt(ramBytes, bootargs));
+  const dtbOff = (ramBytes - dtb.length - 4096) & ~4095;
+  bytes.set(dtb, dtbOff);
+  const s = m.s;
+  s[S.PC] = MAP.RAM;
+  s[S.PRIV] = 1;
+  s[10] = 0;
+  s[11] = MAP.RAM + dtbOff;
+  s[S.MEDELEG] = 0xb1ff;   // all exceptions except ecalls from S/M
+  s[S.MIDELEG] = 0x222;    // S software, timer, external
+  s[S.MCOUNTEREN] = 7;     // cycle, time, instret readable from S
   return m;
 }

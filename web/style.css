@@ -5,3 +5,4 @@ h1 { font-size: 1rem; margin: 0; color: var(--accent); }
 #status { color: var(--dim); }
 #status.bad { color: var(--bad); }
 main { padding: 1rem; }
+#stats { margin-left: auto; color: var(--dim); }

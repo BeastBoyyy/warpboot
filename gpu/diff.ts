@@ -47,11 +47,7 @@ function compare(m: Machine, gs: Uint32Array, gio: Uint32Array, gramHash: number
 export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptions): Promise<DiffResult> {
   const t0 = performance.now();
   const n = refs.length, words = refs[0].ram.length;
-  const g = await GpuMachines.create(device, n, n * words, opt.patch);
-  refs.forEach((m, i) => {
-    m.s[S.RAM_BASE] = i * words; m.s[S.IO_BASE] = i * IO_WORDS;
-    upload(g, i, m); g.writeRam(i * words, m.ram);
-  });
+  const g = await GpuMachines.load(device, refs, opt.patch);
   let steps = 0;
   for (let c = 0; c < opt.chunks; c++) {
     const before = refs.map(snap);

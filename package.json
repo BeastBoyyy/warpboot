@@ -5,9 +5,9 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "vite web",
+    "dev": "vite",
     "typecheck": "tsc -p .",
-    "build": "vite build web --outDir ../dist --emptyOutDir",
+    "build": "vite build",
     "test": "node --test --test-concurrency=1 tests/*.test.ts"
   },
   "devDependencies": {
@@ -16,5 +16,8 @@
     "@webgpu/types": "^0.1.74",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "@xterm/xterm": "^6.0.0"
   }
 }
