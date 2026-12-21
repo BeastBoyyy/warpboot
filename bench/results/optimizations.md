@@ -17,6 +17,9 @@ time including readbacks. Hardware: NVIDIA RTX 4050 Laptop (6 GB), driver 621.14
 | 7 | Decoded-instruction cache (16-entry instruction-word cache in private memory, generation-flushed; decode itself is a few shifts) | 2.17-2.27 | 164.0-166.6 | 665.2-667.1 | no (slower than row 5: private arrays live in local memory, the RAM word is already in L1) |
 | 8 | Per-dispatch budget: fixed 2,000 / 20,000 / 200,000 steps vs auto-tuned to ~8 ms | 1.66 / 2.25 / 2.51 vs 2.50 | 108.3 / 163.9 / 186.5 vs 170.4 | 429.0 / 686.6 / 742.5 vs 668.4 | auto-tune kept: fewer, longer dispatches give up to +8% throughput but 80+ ms dispatches stall the page and approach the 2 s Windows GPU timeout as machines grow; `runner.targetMs` can be raised for batch work |
 | 9 | Register file in workgroup memory (`[reg * 64 + lane]`) instead of a private array | 3.40-3.43 vs 3.14-3.15 | — | 726.7-728.4 vs 700.2-705.5 | yes |
+| 10 | Instruction line buffer: 16 words per lane in workgroup memory, refilled from the fetch-cache page | 2.87 vs 3.41-3.43 | — | 1,024: 2,679-2,685 vs 2,822-2,893 | no (fetches already hit L1; random programs drop to 127 vs 199 M steps/s) |
+| 11 | Timer/interrupt check every step vs never (upper bound only, incorrect) | 3.57-3.58 vs 3.40-3.43 | — | 1,024: 2,927-2,978 vs 2,854-2,886 | not pursued: at most ~5% to gain from an event-driven check |
+| 12 | Timer and interrupt delivery without a host round-trip | — | — | — | by design since M2 (CLINT/PLIC in the shader, WFI fast-forward); no host-driven variant exists to compare |
 | 6 | Splitting the big `switch` into functions | — | — | — | not applicable: the core is already ~20 WGSL functions and DXC inlines all of them; compile time 3.7-3.8 s (`node bench/compile.ts`) |
 
 Row 9 uses the time-based A/B bench `node bench/exp.ts base,regs-private 1,256,1024 2` (warpmark-loop, 1 s warm-up,
