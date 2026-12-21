@@ -112,7 +112,8 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 - Bug found by the differential harness and fixed: the WGSL MMIO read used 0xffffffff as a "no device" sentinel,
   colliding with a real register value (mtimecmp). Now a separate flag.
 - Kernel CI: the runner ran out of disk in run 50882802565; the workflow now deletes unused SDKs (~25 GB) and
-  caches the Buildroot output (toolchain, rootfs, legal-info) keyed on its inputs.
+  caches the Buildroot output (toolchain, rootfs, legal-info) keyed on its inputs. Full build ~65 min (run
+  50891639207, the released kernel); kernel-only rebuild from the cache 5 min (run 50914398063).
 - Runner budget controller: proportional (shrinks at once to meet ~8 ms, grows <= 25%/frame), capped at 100k
   steps, so a budget learned while the guest idles (WFI fast-forward) cannot make a busy dispatch long.
 - Wall F2 (type to all) is caught in the capture phase: xterm.js stops keydown propagation and would send
