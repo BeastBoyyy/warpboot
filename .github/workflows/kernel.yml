@@ -9,6 +9,13 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space
+        # The runner image ships ~25 GB of SDKs this job does not use; the Buildroot + Linux build needs the room.
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /usr/local/julia* /opt/microsoft /opt/google /usr/local/share/powershell
+          sudo docker image prune --all --force || true
+          df -h /
       - name: Host packages
         run: sudo apt-get update && sudo apt-get install -y build-essential file wget cpio unzip rsync bc flex bison python3 libelf-dev
       - name: Build

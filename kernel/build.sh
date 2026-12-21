@@ -26,10 +26,15 @@ for want in BR2_RISCV_ISA_RVM=y BR2_RISCV_ISA_RVA=y BR2_RISCV_32=y BR2_RISCV_ABI
 for unwanted in BR2_RISCV_ISA_RVC=y BR2_RISCV_ISA_RVF=y; do ! grep -qx "$unwanted" "$BO/.config" || { echo "Buildroot config has $unwanted"; exit 1; }; done
 echo "--- effective Buildroot arch/libc:"; grep -E '^BR2_(TOOLCHAIN_BUILDROOT_[A-Z]+|RISCV_ISA_RV[A-Z]+|GCC_TARGET_ARCH|GCC_TARGET_ABI|RISCV_32)=' "$BO/.config"
 make -C "$BO" -j"$JOBS" toolchain
+df -h / || true
 CC=$(ls "$BO"/host/bin/riscv32-*linux-*-gcc | head -1)
 "$CC" -O2 -o "$W/overlay2/usr/bin/hello" "$HERE/hello.c"
 make -C "$BO" -j"$JOBS"
 make -C "$BO" legal-info
+df -h / || true
+# The rootfs, toolchain and legal-info are done; the package build trees are not needed any more.
+rm -rf "$BO/build"
+df -h / || true
 
 # 2. Linux.
 cd "$W/linux-$LINUX_VERSION"
@@ -51,6 +56,7 @@ cp "$BO/images/rootfs.cpio" "$W/overlay2/usr/bin/hello" "$D/"
 mkdir -p "$W/gpl/kernel"
 cp "$W/linux-$LINUX_VERSION.tar.xz" "$W/linux.fragment" "$D/linux.config" "$W/gpl/kernel/"
 cp "$W/br.defconfig" "$BO/.config" "$W/gpl/" 2>/dev/null || true
-cp -r "$HERE" "$W/gpl/warpboot-kernel-dir"; rm -rf "$W/gpl/warpboot-kernel-dir/out"
+mkdir -p "$W/gpl/warpboot-kernel-dir"
+(cd "$HERE" && tar cf - --exclude=./out .) | tar xf - -C "$W/gpl/warpboot-kernel-dir"
 tar czf "$D/gpl-sources.tar.gz" -C "$W" gpl -C "$BO" legal-info
 ls -l "$D"
