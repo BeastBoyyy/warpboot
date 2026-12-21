@@ -19,8 +19,9 @@ cd "$W"
 
 # 1. Buildroot: toolchain, then our C program into a second overlay, then the rootfs.
 BO=$W/br-out
-sed "s#@OVERLAYS@#$HERE/overlay $W/overlay2#; s#@LINUX_VERSION@#$LINUX_VERSION#" "$HERE/buildroot.defconfig" > "$W/br.defconfig"
+sed "s#@OVERLAYS@#$HERE/overlay $W/overlay2#" "$HERE/buildroot.defconfig" > "$W/br.defconfig"
 make -C "$W/buildroot-$BR_VERSION" O="$BO" BR2_DEFCONFIG="$W/br.defconfig" defconfig
+grep -qx BR2_TOOLCHAIN_BUILDROOT_MUSL=y "$BO/.config" || { echo "Buildroot did not accept musl"; exit 1; }
 echo "--- effective Buildroot arch/libc:"; grep -E '^BR2_(TOOLCHAIN_BUILDROOT_[A-Z]+|RISCV_ISA_CUSTOM_[A-Z]+|GCC_TARGET_ARCH|GCC_TARGET_ABI|RISCV_32)=' "$BO/.config"
 make -C "$BO" -j"$JOBS" toolchain
 CC=$(ls "$BO"/host/bin/riscv32-*linux-*-gcc | head -1)

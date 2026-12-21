@@ -6,3 +6,6 @@ h1 { font-size: 1rem; margin: 0; color: var(--accent); }
 #status.bad { color: var(--bad); }
 main { padding: 1rem; }
 #stats { margin-left: auto; color: var(--dim); }
+#app.wall { display: flex; gap: 1rem; align-items: flex-start; }
+#app.wall canvas { width: min(70vh, 55vw); height: min(70vh, 55vw); image-rendering: pixelated; border: 1px solid #1c2128; cursor: pointer; }
+.wallinfo { color: var(--dim); margin-bottom: .5rem; max-width: 720px; }
