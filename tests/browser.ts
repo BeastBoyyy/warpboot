@@ -33,12 +33,12 @@ export async function openPage(opts: { channel?: string; quiet?: boolean } = {})
 }
 
 /** The real page (web/) served by Vite's dev server, opened in headless Chromium with WebGPU. */
-export async function openApp(query = ''): Promise<{ browser: Browser; page: Page; close: () => Promise<void> }> {
+export async function openApp(query = '', opts: { channel?: string; args?: string[] } = {}): Promise<{ browser: Browser; page: Page; close: () => Promise<void> }> {
   const { createServer } = await import('vite');
   const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   await server.listen();
   const url = server.resolvedUrls!.local[0];
-  const browser = await chromium.launch({ headless: true, args: GPU_ARGS });
+  const browser = await chromium.launch({ headless: true, channel: opts.channel, args: opts.args ?? GPU_ARGS });
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.log('[page error]', e.message));
   await page.goto(url + query);
