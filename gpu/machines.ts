@@ -1,5 +1,7 @@
 // Host side of the GPU machines: buffers, pipeline, dispatch. N machines share one state buffer, one RAM
-// buffer and one IO buffer; each machine's state words say where its RAM and IO live.
+// buffer and one IO buffer; each machine's state words say where its RAM image (S.RAM_BASE), its IO rings
+// (S.IO_BASE) and, with copy-on-write, its page map (S.PMAP_BASE) live. The RAM buffer holds the base images
+// first and the copy-on-write page pool after them.
 import core from './core.wgsl?raw';
 import hashSrc from './hash.wgsl?raw';
 import { S, IO_WORDS, wgslConsts, wgslPrivateState } from '../ref/layout.ts';
@@ -15,47 +17,77 @@ async function compile(device: GPUDevice, code: string, entryPoint: string): Pro
   return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
 }
 
+export interface GpuOptions {
+  poolPages?: number;                // copy-on-write pool size in 4 KiB pages (0: no COW)
+  pmapWords?: number;                // total page-map entries (all machines)
+  patch?: (wgsl: string) => string;  // rewrite the core's WGSL (used to plant bugs for the harness self-test)
+}
+
 export class GpuMachines {
+  readonly device: GPUDevice;
+  readonly count: number;
+  readonly baseWords: number;        // words of base images; the pool starts here
+  readonly poolPages: number;
   readonly state: GPUBuffer;
   readonly ram: GPUBuffer;
   readonly io: GPUBuffer;
+  readonly pmap: GPUBuffer;
+  readonly alloc: GPUBuffer;
   private params: GPUBuffer;
   private pipeline!: GPUComputePipeline;
   private bind!: GPUBindGroup;
   private hashPipeline?: GPUComputePipeline;
-  readonly device: GPUDevice;
-  readonly count: number;
 
-  private constructor(device: GPUDevice, count: number, ramWords: number) {
+  private constructor(device: GPUDevice, count: number, baseWords: number, o: GpuOptions) {
     this.device = device;
     this.count = count;
+    this.baseWords = baseWords;
+    this.poolPages = o.poolPages ?? 0;
     const U = GPUBufferUsage;
     this.state = device.createBuffer({ size: count * S.WORDS * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-    this.ram = device.createBuffer({ size: ramWords * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    this.ram = device.createBuffer({ size: (baseWords + this.poolPages * 1024) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.io = device.createBuffer({ size: count * IO_WORDS * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    this.pmap = device.createBuffer({ size: Math.max(1, o.pmapWords ?? 0) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    this.alloc = device.createBuffer({ size: 16, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.params = device.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST });
   }
 
-  /** `ramWords` is the total RAM buffer size; machines' S.RAM_BASE/S.IO_BASE must be set by the caller. */
-  /** `patch` may rewrite the core's WGSL (used to plant bugs for the harness self-test). */
-  static async create(device: GPUDevice, count: number, ramWords: number, patch?: (wgsl: string) => string): Promise<GpuMachines> {
-    const g = new GpuMachines(device, count, ramWords);
-    g.pipeline = await compile(device, wgslPrivateState() + (patch ? patch(core) : core), 'run');
+  static async create(device: GPUDevice, count: number, baseWords: number, o: GpuOptions = {}): Promise<GpuMachines> {
+    const g = new GpuMachines(device, count, baseWords, o);
+    g.pipeline = await compile(device, wgslPrivateState() + (o.patch ? o.patch(core) : core), 'run');
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
-      entries: [g.state, g.ram, g.io, g.params].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     return g;
   }
 
-  /** GPU copies of reference machines (each with its own RAM; their RAM_BASE/IO_BASE are set here). */
-  static async load(device: GPUDevice, refs: Machine[], patch?: (wgsl: string) => string): Promise<GpuMachines> {
-    const words = refs[0].ram.length;
-    const g = await GpuMachines.create(device, refs.length, refs.length * words, patch);
+  /** GPU copies of reference machines, each with its own base image; with `cow`, writes go to pool pages. */
+  static async load(device: GPUDevice, refs: Machine[], o: GpuOptions & { cow?: boolean } = {}): Promise<GpuMachines> {
+    const words = refs[0].ram.length, pages = words / 1024;
+    const g = await GpuMachines.create(device, refs.length, refs.length * words, o.cow ? { pmapWords: refs.length * pages, ...o } : o);
     refs.forEach((m, i) => {
       m.s[S.RAM_BASE] = i * words; m.s[S.IO_BASE] = i * IO_WORDS;
+      if (o.cow) m.s[S.PMAP_BASE] = i * pages;
       g.writeState(i, m.s); g.writeIo(i, m.io); g.writeRam(i * words, m.ram);
     });
+    return g;
+  }
+
+  /** `count` machines that all start as copies of `template` and share its RAM as a copy-on-write base. */
+  static async cloneShared(device: GPUDevice, template: Machine, count: number, poolPages: number, patch?: (w: string) => string): Promise<GpuMachines> {
+    const words = template.ram.length, pages = words / 1024;
+    const g = await GpuMachines.create(device, count, words, { poolPages, pmapWords: count * pages, patch });
+    g.writeRam(0, template.ram);
+    const s = template.s.slice();
+    s[S.RAM_BASE] = 0;
+    const states = new Uint32Array(count * S.WORDS), ios = new Uint32Array(count * IO_WORDS);
+    for (let i = 0; i < count; i++) {
+      s[S.IO_BASE] = i * IO_WORDS; s[S.PMAP_BASE] = i * pages;
+      states.set(s, i * S.WORDS); ios.set(template.io, i * IO_WORDS);
+    }
+    device.queue.writeBuffer(g.state, 0, states);
+    device.queue.writeBuffer(g.io, 0, ios);
     return g;
   }
 
@@ -65,7 +97,7 @@ export class GpuMachines {
 
   /** Queue `dispatches` passes of up to `budget` steps per machine. */
   run(budget: number, dispatches = 1) {
-    this.device.queue.writeBuffer(this.params, 0, new Uint32Array([budget, this.count, 0, 0]));
+    this.device.queue.writeBuffer(this.params, 0, new Uint32Array([budget, this.count, this.baseWords, this.poolPages]));
     const enc = this.device.createCommandEncoder();
     for (let i = 0; i < dispatches; i++) {
       const pass = enc.beginComputePass();
@@ -83,9 +115,9 @@ export class GpuMachines {
     this.hashPipeline ??= await compile(d, hashSrc, 'hash');
     const out = d.createBuffer({ size: this.count * chunks * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const hp = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    d.queue.writeBuffer(hp, 0, new Uint32Array([chunks, HASH_CHUNK, 0, 0]));
+    d.queue.writeBuffer(hp, 0, new Uint32Array([chunks, HASH_CHUNK, this.baseWords, 0]));
     const bind = d.createBindGroup({ layout: this.hashPipeline.getBindGroupLayout(0),
-      entries: [this.state, this.ram, out, hp].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+      entries: [this.state, this.ram, out, hp, this.pmap].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     const enc = d.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(this.hashPipeline); pass.setBindGroup(0, bind);
@@ -98,7 +130,21 @@ export class GpuMachines {
     return Array.from({ length: this.count }, (_, m) => fnvWords(h.subarray(m * chunks, m * chunks + Math.ceil(st[m * S.WORDS + S.RAM_SIZE] / 4 / HASH_CHUNK))));
   }
 
+  /** One machine's RAM as it sees it (copy-on-write pages resolved). */
+  async readMachineRam(machine: number): Promise<Uint32Array> {
+    const st = (await this.readState()).subarray(machine * S.WORDS, (machine + 1) * S.WORDS);
+    const words = st[S.RAM_SIZE] / 4;
+    const ram = await readBuffer(this.device, this.ram, words * 4, st[S.RAM_BASE] * 4);
+    if (st[S.PMAP_BASE] !== 0xffffffff) {
+      const pm = await readBuffer(this.device, this.pmap, (words / 1024) * 4, st[S.PMAP_BASE] * 4);
+      for (let p = 0; p < pm.length; p++) if (pm[p]) ram.set(await readBuffer(this.device, this.ram, 4096, (this.baseWords + (pm[p] - 1) * 1024) * 4), p * 1024);
+    }
+    return ram;
+  }
+
+  /** Copy-on-write pages handed out so far. */
+  async allocated(): Promise<number> { return (await readBuffer(this.device, this.alloc, 4))[0]; }
+
   readState(): Promise<Uint32Array> { return readBuffer(this.device, this.state); }
   readIo(): Promise<Uint32Array> { return readBuffer(this.device, this.io); }
-  readRam(wordOffset: number, words: number): Promise<Uint32Array> { return readBuffer(this.device, this.ram, words * 4, wordOffset * 4); }
 }

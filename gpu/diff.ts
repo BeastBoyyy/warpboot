@@ -8,7 +8,7 @@ import { S, IO, IO_WORDS, MAP, TX_BYTES, RX_BYTES } from '../ref/layout.ts';
 import { ramHash } from '../ref/hash.ts';
 import { disasm } from '../ref/disasm.ts';
 
-export interface DiffOptions { chunk: number; chunks: number; rxEvery?: number; onChunk?: (done: number, steps: number) => void; patch?: (wgsl: string) => string }
+export interface DiffOptions { chunk: number; chunks: number; rxEvery?: number; onChunk?: (done: number, steps: number) => void; patch?: (wgsl: string) => string; cow?: boolean }
 export interface DiffResult { machines: number; steps: number; chunks: number; mismatch?: string; ms: number }
 
 const NAMES = Object.fromEntries(Object.entries(S).map(([k, v]) => [v, k]));
@@ -47,7 +47,7 @@ function compare(m: Machine, gs: Uint32Array, gio: Uint32Array, gramHash: number
 export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptions): Promise<DiffResult> {
   const t0 = performance.now();
   const n = refs.length, words = refs[0].ram.length;
-  const g = await GpuMachines.load(device, refs, opt.patch);
+  const g = await GpuMachines.load(device, refs, { patch: opt.patch, cow: opt.cow, poolPages: opt.cow ? n * (words / 1024) : 0 });
   let steps = 0;
   for (let c = 0; c < opt.chunks; c++) {
     const before = refs.map(snap);
@@ -57,7 +57,7 @@ export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptio
     for (let i = 0; i < n; i++) {
       const d = compare(refs[i], gs.subarray(i * S.WORDS, (i + 1) * S.WORDS), gio.subarray(i * IO_WORDS, (i + 1) * IO_WORDS), gh[i]);
       if (d.length) {
-        const report = await locate(device, before[i], opt.chunk, i, words, opt.patch);
+        const report = await locate(device, before[i], opt.chunk, i, words, opt);
         return { machines: n, steps, chunks: c + 1, ms: performance.now() - t0, mismatch: `machine ${i}, chunk ${c} (steps ${c * opt.chunk}..${(c + 1) * opt.chunk})\n${report}` };
       }
     }
@@ -68,12 +68,14 @@ export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptio
 }
 
 /** Bisect the first diverging step of one machine from a matching checkpoint, then explain it. */
-async function locate(device: GPUDevice, cp: Snap, chunk: number, index: number, words: number, patch?: (wgsl: string) => string): Promise<string> {
-  const g = await GpuMachines.create(device, 1, words, patch);
+async function locate(device: GPUDevice, cp: Snap, chunk: number, index: number, words: number, opt: DiffOptions): Promise<string> {
+  const g = await GpuMachines.create(device, 1, words, { patch: opt.patch, poolPages: opt.cow ? words / 1024 : 0, pmapWords: words / 1024 });
   const at = async (k: number) => {
     const m = restore(cp);
-    m.s[S.RAM_BASE] = 0; m.s[S.IO_BASE] = 0;
+    m.s[S.RAM_BASE] = 0; m.s[S.IO_BASE] = 0; m.s[S.PMAP_BASE] = opt.cow ? 0 : 0xffffffff;
     upload(g, 0, m); g.writeRam(0, m.ram);
+    g.device.queue.writeBuffer(g.pmap, 0, new Uint32Array(words / 1024));
+    g.device.queue.writeBuffer(g.alloc, 0, new Uint32Array(4));
     g.run(k);
     m.run(k);
     return { m, diff: compare(m, await g.readState(), await g.readIo(), (await g.ramHashes(words))[0]) };

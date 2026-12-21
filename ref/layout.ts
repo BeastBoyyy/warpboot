@@ -26,6 +26,7 @@ export const S = {
   IO_BASE: 80,     // word offset of this machine's IO rings inside the IO buffer
   PMPCFG0: 81, PMPADDR0: 82,   // stored but not enforced (one PMP entry, G=0), enough for software that probes PMP
   LAST_STEPS: 83,  // steps done by the last run() call (not architectural)
+  PMAP_BASE: 84,   // GPU copy-on-write: word offset of this machine's page map, 0xffffffff = private RAM (no COW)
   WORDS: 96,       // stride per machine (room to grow without re-layout)
 } as const;
 

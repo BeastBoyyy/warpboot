@@ -3,12 +3,14 @@
 // prepended by the host from ref/layout.ts, together with one private variable per state word (s_*), the
 // register file X and load_state/save_state: a dispatch works on private copies, not on the storage buffer.
 
-struct Params { budget: u32, count: u32, pad0: u32, pad1: u32 }
+struct Params { budget: u32, count: u32, pool_base: u32, pool_pages: u32 }
 
 @group(0) @binding(0) var<storage, read_write> st: array<u32>;
 @group(0) @binding(1) var<storage, read_write> ram: array<u32>;
 @group(0) @binding(2) var<storage, read_write> io: array<u32>;
 @group(0) @binding(3) var<uniform> P: Params;
+@group(0) @binding(4) var<storage, read_write> pmap: array<u32>;          // per machine: page -> pool page + 1, 0 = base page
+@group(0) @binding(5) var<storage, read_write> alloc: array<atomic<u32>>; // [0] = pool pages handed out
 
 const MS_SIE: u32 = 2u; const MS_MIE: u32 = 8u; const MS_SPIE: u32 = 32u; const MS_MPIE: u32 = 128u; const MS_SPP: u32 = 256u;
 const MS_MPP: u32 = 6144u; const MS_MPRV: u32 = 131072u; const MS_SUM: u32 = 262144u; const MS_MXR: u32 = 524288u;
@@ -18,6 +20,7 @@ const SSTATUS_W: u32 = 0xc0122u;
 const ACC_FETCH: u32 = 0u; const ACC_LOAD: u32 = 1u; const ACC_STORE: u32 = 2u;
 const NONE: u32 = 0xffffffffu;
 const HALT_SHUTDOWN: u32 = 0x5555u;
+const HALT_OOM: u32 = 0x4f4f4du;
 
 var<private> RB: u32;     // RAM base (words)
 var<private> IOB: u32;    // IO base (words)
@@ -87,6 +90,33 @@ fn interrupt(pend: u32) -> bool {
 
 // ---- memory ------------------------------------------------------------------------------------
 
+// RAM word index of byte offset `off` of this machine's RAM: its own page if it has one, else the base image.
+fn ram_index(off: u32) -> u32 {
+  if (s_PMAP_BASE != NONE) {
+    let e = pmap[s_PMAP_BASE + (off >> 12u)];
+    if (e != 0u) { return P.pool_base + ((e - 1u) << 10u) + ((off >> 2u) & 1023u); }
+  }
+  return RB + (off >> 2u);
+}
+
+fn ram_rd(off: u32) -> u32 { return ram[ram_index(off)]; }
+
+// Copy-on-write store: the first store that changes a shared base page copies it into a pool page.
+fn ram_wr(off: u32, w: u32) {
+  var i = ram_index(off);
+  if (s_PMAP_BASE != NONE && i < P.pool_base) {
+    if (ram[i] == w) { return; }  // silent store: nothing to copy
+    let k = atomicAdd(&alloc[0], 1u);
+    if (k >= P.pool_pages) { s_HALT = HALT_OOM; return; }
+    let src = RB + ((off >> 12u) << 10u);
+    let dst = P.pool_base + (k << 10u);
+    for (var j = 0u; j < 1024u; j++) { ram[dst + j] = ram[src + j]; }
+    pmap[s_PMAP_BASE + (off >> 12u)] = k + 1u;
+    i = dst + ((off >> 2u) & 1023u);
+  }
+  ram[i] = w;
+}
+
 fn pf_cause(acc: u32) -> u32 { return select(select(15u, 13u, acc == ACC_LOAD), 12u, acc == ACC_FETCH); }
 fn af_cause(acc: u32) -> u32 { return select(select(7u, 5u, acc == ACC_LOAD), 1u, acc == ACC_FETCH); }
 
@@ -106,7 +136,7 @@ fn translate(va: u32, acc: u32) -> u32 {
     let pa = (ppn << 12u) + (vpn << 2u);
     let off = pa - MAP_RAM;
     if (off >= s_RAM_SIZE) { raise(af_cause(acc), va); return 0u; }
-    pte = ram[RB + (off >> 2u)];
+    pte = ram_rd(off);
     if ((pte & 1u) == 0u || (pte & 6u) == 4u) { raise(pf_cause(acc), va); return 0u; }
     if ((pte & 0xau) != 0u) { break; }
     if (level == 0u) { raise(pf_cause(acc), va); return 0u; }
@@ -133,7 +163,7 @@ fn load_aligned(va: u32, size: u32) -> u32 {
   if (exc != NONE) { return 0u; }
   let off = pa - MAP_RAM;
   if (off < s_RAM_SIZE) {
-    let w = ram[RB + (off >> 2u)];
+    let w = ram_rd(off);
     if (size == 4u) { return w; }
     let m = select(0xffffu, 0xffu, size == 1u);
     return (w >> ((off & 3u) << 3u)) & m;
@@ -159,12 +189,11 @@ fn store_aligned(va: u32, size: u32, v: u32) {
   if (exc != NONE) { return; }
   let off = pa - MAP_RAM;
   if (off < s_RAM_SIZE) {
-    let i = RB + (off >> 2u);
-    if (size == 4u) { ram[i] = v; }
+    if (size == 4u) { ram_wr(off, v); }
     else {
       let sh = (off & 3u) << 3u;
       let m = select(0xffffu, 0xffu, size == 1u) << sh;
-      ram[i] = (ram[i] & ~m) | ((v << sh) & m);
+      ram_wr(off, (ram_rd(off) & ~m) | ((v << sh) & m));
     }
     let th = s_TOHOST;
     if (pa == th && th != 0u && v != 0u) { s_HALT = v; }
@@ -465,7 +494,7 @@ fn exec() -> bool {
   let ipa = translate(pc, ACC_FETCH);
   if (exc == NONE) {
     let off = ipa - MAP_RAM;
-    if (off < s_RAM_SIZE) { inst = ram[RB + (off >> 2u)]; } else { raise(1u, pc); }
+    if (off < s_RAM_SIZE) { inst = ram_rd(off); } else { raise(1u, pc); }
   }
   if (exc != NONE) { trap(exc, tval); tick(); return true; }
 
@@ -651,7 +680,7 @@ fn exec() -> bool {
           if (exc == NONE) {
             let off = pa - MAP_RAM;
             if (off >= s_RAM_SIZE) { raise(5u, a); }
-            else { v = ram[RB + (off >> 2u)]; s_RES_ADDR = pa; s_RES_VALID = 1u; }
+            else { v = ram_rd(off); s_RES_ADDR = pa; s_RES_VALID = 1u; }
           }
         }
       } else if (f5 != 0x03u && f5 != 0x01u && f5 != 0x00u && f5 != 0x04u && f5 != 0x0cu && f5 != 0x08u && f5 != 0x10u && f5 != 0x14u && f5 != 0x18u && f5 != 0x1cu) {
@@ -663,11 +692,10 @@ fn exec() -> bool {
           let off = pa - MAP_RAM;
           if (off >= s_RAM_SIZE) { raise(7u, a); }
           else {
-            let i = RB + (off >> 2u);
-            let m = ram[i];
+            let m = ram_rd(off);
             if (f5 == 0x03u) {
               let ok = s_RES_VALID == 1u && s_RES_ADDR == pa;
-              if (ok) { ram[i] = b; }
+              if (ok) { ram_wr(off, b); }
               s_RES_VALID = 0u;
               v = select(1u, 0u, ok);
             } else {
@@ -683,7 +711,7 @@ fn exec() -> bool {
                 case 0x18u: { n = select(b, m, m < b); }
                 default: { n = select(b, m, m > b); }
               }
-              ram[i] = n;
+              ram_wr(off, n);
               v = m;
             }
           }

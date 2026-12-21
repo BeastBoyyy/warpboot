@@ -13,6 +13,7 @@ const PF_CAUSE = [12, 13, 15], AF_CAUSE = [1, 5, 7];
 const IRQ_ORDER = [11, 3, 7, 9, 1, 5]; // MEI MSI MTI SEI SSI STI
 
 export const HALT_SHUTDOWN = 0x5555;
+export const HALT_OOM = 0x4f4f4d; // GPU only: the copy-on-write page pool ran out
 
 export class Machine {
   s: Uint32Array;
@@ -32,6 +33,7 @@ export class Machine {
     s[S.PRIV] = 3;
     s[S.PC] = MAP.RAM;
     s[S.MTIMECMP_LO] = 0xffffffff; s[S.MTIMECMP_HI] = 0xffffffff;
+    s[S.PMAP_BASE] = 0xffffffff;
   }
 
   /** Run up to `budget` steps (instructions or traps). Returns the steps done; fewer if halted, asleep or stalled. */

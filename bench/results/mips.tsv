@@ -8,3 +8,6 @@
 2026-12-21T18:47:58.954Z	exp-norobust	machines=256	instructions=734953984	ms=1111	MIPS=661.82	budget=20000
 2026-12-21T18:53:38.168Z	exp-fxc	machines=1	instructions=2870914	ms=1493	MIPS=1.92	budget=21875
 2026-12-21T18:53:38.168Z	exp-fxc	machines=256	instructions=734953984	ms=1454	MIPS=505.40	budget=17500
+2026-12-21T18:57:52.477Z	cow-code	machines=1	instructions=2870914	ms=1197	MIPS=2.40	budget=27343
+2026-12-21T18:57:52.478Z	cow-code	machines=64	instructions=183738496	ms=1125	MIPS=163.40	budget=20000
+2026-12-21T18:57:52.478Z	cow-code	machines=256	instructions=734953984	ms=1148	MIPS=640.43	budget=20000
