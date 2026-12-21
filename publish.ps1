@@ -38,7 +38,7 @@ if ($KernelRun) {
   Run gh @("run", "download", $KernelRun, "-R", $repo, "-n", "gpl-sources", "-D", "build/release-dl")
   Copy-Item build/release-dl/* build/guest/ -Force
 }
-foreach ($f in @("build/guest/Image", "build/guest/rootfs.cpio", "build/guest/gpl-sources.tar.gz", "build/guest/linux.config")) {
+foreach ($f in @("build/guest/Image", "build/guest/rootfs.cpio", "build/guest/gpl-sources.tar.gz", "build/guest/linux.config", "build/guest/hello.elf", "build/guest/warpmark.elf", "build/guest/warpmark-loop.elf", "build/guest/rsh.elf", "build/guest/booted.snap")) {
   if (-not (Test-Path $f)) { throw "missing $f (run the kernel workflow and pass -KernelRun <id>)" }
 }
 
@@ -48,7 +48,7 @@ Run npm @("run", "build")
 New-Item -ItemType Directory -Force build/release | Out-Null
 Remove-Item build/release/* -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path dist/* -DestinationPath build/release/warpboot-web.zip -Force
-Copy-Item build/guest/Image, build/guest/rootfs.cpio, build/guest/linux.config, build/guest/gpl-sources.tar.gz build/release/
+Copy-Item build/guest/Image, build/guest/rootfs.cpio, build/guest/linux.config, build/guest/gpl-sources.tar.gz, build/guest/*.elf, build/guest/booted.snap build/release/
 Get-FileHash build/release/* -Algorithm SHA256 | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } | Set-Content -Encoding utf8 build/release/SHA256SUMS
 
 # 4. Release.
@@ -59,6 +59,8 @@ WarpBoot $Tag
 - Image: Linux 6.12 for rv32ima with the BusyBox/musl initramfs built in (GPL-2.0, see gpl-sources.tar.gz)
 - rootfs.cpio: the same initramfs on its own
 - linux.config: the exact kernel configuration
+- hello.elf, warpmark.elf, warpmark-loop.elf, rsh.elf: the bare-metal test programs (our code, MIT; built from baremetal/)
+- booted.snap: a snapshot of the machine at its first shell prompt (for the 1,024-machine wall; needs this Image)
 - gpl-sources.tar.gz: corresponding source for every GPL component in Image (Buildroot legal-info, Linux source, configs)
 
 Results, limits and how to reproduce them: README.md.

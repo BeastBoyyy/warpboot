@@ -8,7 +8,9 @@
     "dev": "vite",
     "typecheck": "tsc -p .",
     "build": "vite build",
-    "test": "node --test --test-concurrency=1 tests/*.test.ts"
+    "test": "node --test --test-concurrency=1 tests/*.test.ts",
+    "fetch-guest": "node scripts/fetch-guest.mjs",
+    "build-guest-baremetal": "node baremetal/build.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
