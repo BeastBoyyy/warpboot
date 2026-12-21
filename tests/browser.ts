@@ -1,0 +1,33 @@
+// Headless browser with WebGPU on the real GPU. Serves the repo at http://warpboot.localhost/ through
+// request interception (no server process); .ts is type-stripped by Node, `?raw` imports become strings.
+import { chromium, type Browser, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+
+const ROOT = new URL('../', import.meta.url);
+export const ORIGIN = 'http://warpboot.localhost';
+// --use-angle=d3d11 is what gets the NVIDIA adapter instead of SwiftShader in headless Chromium on Windows.
+export const GPU_ARGS = ['--enable-unsafe-webgpu', '--use-angle=d3d11', '--disable-gpu-watchdog'];
+
+const MIME: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm' };
+
+export async function openPage(opts: { channel?: string; quiet?: boolean } = {}): Promise<{ browser: Browser; page: Page }> {
+  const browser = await chromium.launch({ headless: true, channel: opts.channel, args: GPU_ARGS });
+  const page = await browser.newPage();
+  if (!opts.quiet) page.on('console', (m) => console.log('[page]', m.text()));
+  page.on('pageerror', (e) => console.log('[page error]', e.message));
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname === '/' ? '/tests/blank.html' : url.pathname;
+    try {
+      const body = await readFile(new URL('.' + decodeURIComponent(path), ROOT));
+      if (url.search === '?raw') return route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(body.toString())};` });
+      if (path.endsWith('.ts')) return route.fulfill({ contentType: 'text/javascript', body: stripTypeScriptTypes(body.toString(), { mode: 'strip' }) });
+      return route.fulfill({ contentType: MIME[path.split('.').pop()!] ?? 'application/octet-stream', body });
+    } catch {
+      return route.fulfill({ status: 404, body: 'not found' });
+    }
+  });
+  await page.goto(`${ORIGIN}/`);
+  return { browser, page };
+}
