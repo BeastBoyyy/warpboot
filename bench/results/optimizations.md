@@ -13,8 +13,14 @@ time including readbacks. Hardware: NVIDIA RTX 4050 Laptop (6 GB), driver 621.14
 | 3 | TLB (1 fetch + 1 data entry, store-snooped) — cost on bare metal, where nothing is translated | 2.15-2.18 | 154.0-156.8 | 609.1-620.6 | yes (pays off under Sv32, see Linux) |
 | 4 | Non-stalling readback: next batch queued before this batch's state is mapped (`runner.pipeline`) | 2.23-2.26 | 163.0-164.3 | 653.8-658.9 | yes (page default) |
 
+| 5 | Fetch cache: page of the last fetch + RAM index of its first word; fetches in that page skip translation and the copy-on-write lookup | 2.44-2.83 | 167.4-168.8 | 678.9-683.2 | yes |
+| 6 | Splitting the big `switch` into functions | — | — | — | not applicable: the core is already ~20 WGSL functions and DXC inlines all of them; compile time 3.7-3.8 s (`node bench/compile.ts`) |
+
 Rows 3-4 are two alternating runs each (`node bench/mips.ts tlb-code`, `PIPELINE=1 node bench/mips.ts tlb+pipeline`);
-the TLB's bare-metal cost is the store snoop in `ram_wr` plus the extra branch in `translate`.
+the TLB's bare-metal cost is the store snoop in `ram_wr` plus the extra branch in `translate`. Row 5: two runs of
+`node bench/mips.ts fetch-cache` (no pipelining), compared with row 3. Every kept change passed the differential
+runs (1.02e8 steps plain, 1.02e8 with paging, 5.1e7 paging + copy-on-write, 0 mismatches) and its planted-bug
+variant is caught (`tests/m2-diff-planted.test.ts`).
 
 Experiments that changed nothing or made it worse (not kept):
 

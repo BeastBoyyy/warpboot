@@ -36,6 +36,11 @@ var<private> no_dev: bool;  // set by mmio_read when no device answers (any u32 
 // for one dispatch.
 struct Tlb { va: u32, pte: u32, lvl: u32, p1: u32, p0: u32 }  // lvl 2 = empty
 var<private> TLB: array<Tlb, 2>;
+// Fetch cache: the page of the last fetch and the RAM word index of its first word, so fetches within the
+// same page skip translation and the copy-on-write lookup. Dropped on traps, xRET, satp writes, page copies
+// and whenever a TLB entry is dropped.
+var<private> FC_PAGE: u32;
+var<private> FC_BASE: u32;
 
 fn sx(v: u32) -> i32 { return bitcast<i32>(v); }
 
@@ -58,7 +63,7 @@ fn trap(cause: u32, tv: u32) {
   if (deleg) {
     s_SEPC = s_PC; s_SCAUSE = cause; s_STVAL = tv;
     ms = (ms & ~(MS_SPIE | MS_SIE | MS_SPP)) | ((ms & MS_SIE) << 4u) | (prv << 8u);
-    s_PRIV = 1u;
+    s_PRIV = 1u; FC_PAGE = NONE;
     let tv2 = s_STVEC;
     var off = 0u;
     if ((tv2 & 1u) != 0u && is_int != 0u) { off = 4u * code; }
@@ -66,7 +71,7 @@ fn trap(cause: u32, tv: u32) {
   } else {
     s_MEPC = s_PC; s_MCAUSE = cause; s_MTVAL = tv;
     ms = (ms & ~(MS_MPIE | MS_MIE | MS_MPP)) | ((ms & MS_MIE) << 4u) | (prv << 11u);
-    s_PRIV = 3u;
+    s_PRIV = 3u; FC_PAGE = NONE;
     let tv2 = s_MTVEC;
     var off = 0u;
     if ((tv2 & 1u) != 0u && is_int != 0u) { off = 4u * code; }
@@ -112,10 +117,11 @@ fn ram_rd(off: u32) -> u32 { return ram[ram_index(off)]; }
 // Copy-on-write store: the first store that changes a shared base page copies it into a pool page.
 fn ram_wr(off: u32, w: u32) {
   let pg = off >> 12u;
-  for (var k = 0u; k < 2u; k++) { if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; } }
+  for (var k = 0u; k < 2u; k++) { if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; FC_PAGE = NONE; } }
   var i = ram_index(off);
   if (s_PMAP_BASE != NONE && i < P.pool_base) {
     if (ram[i] == w) { return; }  // silent store: nothing to copy
+    FC_PAGE = NONE;
     let k = atomicAdd(&alloc[0], 1u);
     if (k >= P.pool_pages) { s_HALT = HALT_OOM; return; }
     let src = RB + ((off >> 12u) << 10u);
@@ -470,7 +476,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x142u: { s_SCAUSE = v; }
     case 0x143u: { s_STVAL = v; }
     case 0x144u: { let m = s_MIDELEG & 2u; s_MIP = (s_MIP & ~m) | (v & m); }
-    case 0x180u: { s_SATP = v & 0x803fffffu; TLB[0].lvl = 2u; TLB[1].lvl = 2u; }
+    case 0x180u: { s_SATP = v & 0x803fffffu; TLB[0].lvl = 2u; TLB[1].lvl = 2u; FC_PAGE = NONE; }
     case 0x300u: {
       var w = MSTATUS_W;
       if (((v >> 11u) & 3u) == 2u) { w = w & ~MS_MPP; }
@@ -512,10 +518,18 @@ fn exec() -> bool {
   exc = NONE;
   stall = false;
   var inst = 0u;
-  let ipa = translate(pc, ACC_FETCH);
-  if (exc == NONE) {
-    let off = ipa - MAP_RAM;
-    if (off < s_RAM_SIZE) { inst = ram_rd(off); } else { raise(1u, pc); }
+  if ((pc >> 12u) == FC_PAGE) {
+    inst = ram[FC_BASE + ((pc & 0xfffu) >> 2u)];
+  } else {
+    let ipa = translate(pc, ACC_FETCH);
+    if (exc == NONE) {
+      let off = ipa - MAP_RAM;
+      if (off < s_RAM_SIZE) {
+        FC_BASE = ram_index(off & 0xfffff000u);
+        FC_PAGE = pc >> 12u;
+        inst = ram[FC_BASE + ((pc & 0xfffu) >> 2u)];
+      } else { raise(1u, pc); }
+    }
   }
   if (exc != NONE) { trap(exc, tval); tick(); return true; }
 
@@ -654,7 +668,7 @@ fn exec() -> bool {
             let mpp = (ms >> 11u) & 3u;
             var n = (ms & ~(MS_MIE | MS_MPP)) | ((ms & MS_MPIE) >> 4u) | MS_MPIE;
             if (mpp != 3u) { n = n & ~MS_MPRV; }
-            s_MSTATUS = n; s_PRIV = mpp; npc = s_MEPC;
+            s_MSTATUS = n; s_PRIV = mpp; FC_PAGE = NONE; npc = s_MEPC;
           }
         } else if (inst == 0x10200073u) {
           let ms = s_MSTATUS;
@@ -662,7 +676,7 @@ fn exec() -> bool {
           else {
             let spp = (ms >> 8u) & 1u;
             s_MSTATUS = (ms & ~(MS_SIE | MS_SPP | MS_MPRV)) | ((ms & MS_SPIE) >> 4u) | MS_SPIE;
-            s_PRIV = spp; npc = s_SEPC;
+            s_PRIV = spp; FC_PAGE = NONE; npc = s_SEPC;
           }
         } else if (inst == 0x10500073u) {
           if (prv == 0u || (prv == 1u && (s_MSTATUS & MS_TW) != 0u)) { raise(2u, inst); } else { s_WFI = 1u; }
@@ -759,7 +773,7 @@ fn run(@builtin(global_invocation_id) gid: vec3u) {
   let m = gid.x;
   if (m >= P.count) { return; }
   load_state(m * S_WORDS);
-  TLB[0].lvl = 2u; TLB[1].lvl = 2u;
+  TLB[0].lvl = 2u; TLB[1].lvl = 2u; FC_PAGE = NONE;
   RB = s_RAM_BASE;
   IOB = s_IO_BASE;
   var n = 0u;

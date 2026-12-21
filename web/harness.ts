@@ -10,7 +10,7 @@ const grid = document.getElementById('grid')!, report = document.getElementById(
 const PLANTS: Record<string, [string, string, string]> = {
   mulhu: ['MULHU is off by one when rs1 = 0xffffffff', 'case 3u: { v = mulhu(a, b); }', 'case 3u: { v = mulhu(a, b) + select(0u, 1u, a == 0xffffffffu); }'],
   'mulhu-rare': ['MULHU is off by one when the low 20 bits of rs1 ^ rs2 are 0x12345', 'case 3u: { v = mulhu(a, b); }', 'case 3u: { v = mulhu(a, b) + select(0u, 1u, ((a ^ b) & 0xfffffu) == 0x12345u); }'],
-  tlb: ['stores to page-table pages no longer drop cached translations', 'if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; }', ''],
+  tlb: ['stores to page-table pages no longer drop cached translations', 'if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; FC_PAGE = NONE; }', ''],
 };
 
 async function main() {

@@ -23,3 +23,9 @@
 2026-12-21T19:34:28.433Z	tlb+pipeline	machines=1	instructions=2870914	ms=1269	MIPS=2.26	budget=26165
 2026-12-21T19:34:28.433Z	tlb+pipeline	machines=64	instructions=183738496	ms=1118	MIPS=164.33	budget=20000
 2026-12-21T19:34:28.433Z	tlb+pipeline	machines=256	instructions=734953984	ms=1124	MIPS=653.76	budget=20000
+2026-12-21T19:37:21.906Z	fetch-cache	machines=1	instructions=2870914	ms=1014	MIPS=2.83	budget=20000
+2026-12-21T19:37:21.907Z	fetch-cache	machines=64	instructions=183738496	ms=1098	MIPS=167.42	budget=20000
+2026-12-21T19:37:21.907Z	fetch-cache	machines=256	instructions=734953984	ms=1083	MIPS=678.88	budget=20000
+2026-12-21T19:37:31.158Z	fetch-cache	machines=1	instructions=2870914	ms=1176	MIPS=2.44	budget=27343
+2026-12-21T19:37:31.158Z	fetch-cache	machines=64	instructions=183738496	ms=1089	MIPS=168.77	budget=20000
+2026-12-21T19:37:31.158Z	fetch-cache	machines=256	instructions=734953984	ms=1076	MIPS=683.23	budget=20000
