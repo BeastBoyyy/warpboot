@@ -1,5 +1,26 @@
 # WarpBoot — HANDOVER
 
+**Status: Done** (2026-12-21). Every item of the brief's §9 is met; evidence below. The repository is private;
+the only open owner action is the review and the decision to make it public.
+
+## §9 Definition of done: evidence
+
+| Item | Evidence |
+|---|---|
+| M0-M9 exit checks pass; commands in HANDOVER | status table below; `npm test` 101/101 pass (bench/results/npm-test.log) |
+| Linux boots to an interactive shell on the GPU in Edge/Chrome; browser matrix | tests/m5-interactive.test.ts (docs/media/shell.png); bench/results/browser-matrix.md (Edge 159 default flags: prompt in 24 s) |
+| >= 1,024 concurrent machines on the dGPU | tests/m6-wall-linux.test.ts (1,024 Linux clones, all correct); bench/results/linux-wall.log (4,096 clones; fresh boots max 320, limit = ~2 GiB pool binding); bare metal to 16,384 (bench/results/scaling-nvidia-lovelace.csv) |
+| Differential: 0 mismatches over >= 1e9 instructions (Linux boot + random) | bench/results/diff-total.md: 1,419,200,000 steps, 0 mismatches (8.19e8 random + 6e8 Linux boot and shell) |
+| Determinism test passes | tests/m7-snapshot.test.ts, bare metal and `GUEST=linux` (bench/results/m7-snapshot.log) |
+| tests pass locally; CI green | bench/results/npm-test.log; `gh run list` (ci workflow green, incl. GPU tests on SwiftShader) |
+| Benchmarks rerun from a clean build | `node bench/all.ts` → bench/results/clean-rerun.md (13/13 steps ok) |
+| README complete per §7; quickstart verified on a fresh clone | README.md; `node bench/quickstart.ts` → bench/results/quickstart.log |
+| prior-art current; paper or technical report | docs/prior-art.md (incl. why a report, not a paper); docs/technical-report.md |
+| THIRD_PARTY complete; GPL bundle in the release | THIRD_PARTY.md; release v1.0.0 asset gpl-sources.tar.gz (Buildroot legal-info + Linux source + configs) |
+| Free, local, no accounts; THIRD_PARTY says where each item came from | THIRD_PARTY.md (npm, xPack GitHub release, riscv-tests git, winget ffmpeg, Buildroot/kernel.org downloads; the kernel builds on this repo's free GitHub Actions minutes) |
+| Private repo + release by publish.ps1 | `powershell -File publish.ps1` → https://github.com/BeastBoyyy/warpboot/releases/tag/v1.0.0 (visibility PRIVATE) |
+| HANDOVER says Done | this file |
+
 A fresh AI must be able to continue from this file alone. The full brief is the prompt file the owner gave
 (copied to `docs/brief.md`).
 
@@ -16,8 +37,8 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
 | M5 Interactive | done: `tests/m5-interactive.test.ts` passes in the real page (uname, ls, /proc/cpuinfo, hello, long pipe); docs/media/shell.png |
 | M6 Many machines | done: bare metal scaling CSV + SVG; Linux: 1,024 and 4,096 clones of a booted snapshot all run `hello` correctly (tests/m6-wall-linux.test.ts, bench/results/linux-wall.log); fresh-boot maximum 320 machines (6.2 MB each, 2 GiB pool binding; 400 → all HALT_OOM) |
 | M7 Snapshots | done: bare metal and Linux (`GUEST=linux`: 1.56 MB snapshot; A/B/C console 0xf0461e68, RAM 0x2063bb63, state equal; bench/results/m7-snapshot.log) |
-| M8 Performance | 12 C5 items measured, kept or dropped (bench/results/optimizations.md): private state, workgroup registers, fetch cache, TLB, pipelined readback kept; icache variants dropped; budget, IRQ-check bound measured. Linux-side TLB effect still to measure |
-| M9 Showcase / publish | prior art, THIRD_PARTY, header SVG, harness GIF, README draft, report draft (docs/technical-report.md), publish.ps1, CITATION.cff, fetch-guest done; Linux numbers, hero GIF, quickstart-on-fresh-clone, publish run pending. CI green incl. GPU tests on SwiftShader |
+| M8 Performance | done: 13 C5 items measured before/after, kept or dropped (bench/results/optimizations.md), incl. TLB + fetch cache on the Linux boot (1.82x, bench/results/linux-boot-ab.tsv) |
+| M9 Showcase / publish | done: README complete (header SVG, hero GIF 5.75 MB + MP4 in release, Mermaid, harness GIF, results, limits, roadmap, credits, licence, citation); docs/technical-report.md; prior-art; THIRD_PARTY; publish.ps1 run → private repo + release v1.0.0; quickstart verified on a fresh clone |
 
 ## Machine inventory (2026-12-21)
 
@@ -52,7 +73,9 @@ A fresh AI must be able to continue from this file alone. The full brief is the 
   (A/B for gpu/experiments.ts), `node bench/compile.ts`, `node bench/browser-matrix.ts`, `node bench/linux-wall.ts`,
   `node bench/diff-total.ts` (results in bench/results/)
 - Media: `node bench/record.ts harness|hero|wall` (Playwright video -> ffmpeg GIF in docs/media)
-- Release: `powershell -File publish.ps1 -KernelRun <id>` (private repo, release with Image, ELFs, snapshot, GPL sources)
+- Release: `powershell -File publish.ps1 [-KernelRun <id>]` (private repo, release with Image, ELFs, snapshot, hero MP4, GPL sources)
+- Clean-build benchmark rerun: `node bench/all.ts`; Linux wall: `node bench/linux-wall.ts snap|boot N,..|clones N,..`; Linux A/B: `node bench/linux-boot-ab.ts`
+- Quickstart check on a fresh clone: `node bench/quickstart.ts`; guest files from the release: `npm run fetch-guest`
 - Dev page: `npm run dev` (Vite, web/)
 - Kernel/userland: GitHub Actions workflow `kernel` runs `kernel/build.sh`; fetch with `gh run download <run-id> -n guest -D build/guest`
 - Python one-off edits on this PC: set `PYTHONUTF8=1` (default cp1252 breaks on UTF-8 files and truncated a file once).
@@ -106,4 +129,5 @@ None blocking. Known limits are in the README "Limits" section.
 
 ## Waiting on the owner
 
-nothing yet
+- Review the repository and, if happy, make it public (`gh repo edit BeastBoyyy/warpboot --visibility public --accept-visibility-change-consequences`).
+  After that, optionally run the `pages` workflow (Actions → pages → Run workflow) to deploy the hosted demo.

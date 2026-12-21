@@ -27,7 +27,7 @@ log(`$ ${dev}`);
 const server = spawn('npm', ['run', 'dev', '--', '--port', '5199', '--strictPort'], { cwd: dir, shell: true });
 let out = '';
 server.stdout.on('data', (d) => { out += d; });
-await new Promise<void>((res, rej) => { const t = setInterval(() => { if (out.includes('5199')) { clearInterval(t); res(); } }, 200); setTimeout(() => rej(new Error('dev server did not start:\n' + out)), 60_000); });
+await new Promise<void>((res, rej) => { const t = setInterval(() => { if (/Local:.*5199/.test(out.replace(/\x1b\[[0-9;]*m/g, ''))) { clearInterval(t); res(); } }, 200); setTimeout(() => rej(new Error('dev server did not start:\n' + out)), 60_000); });
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 try {
   const page = await browser.newPage();
