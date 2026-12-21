@@ -1,0 +1,44 @@
+2026-12-21T19:46:54.933Z	base	machines=1	MIPS=3.14	budget=25041
+2026-12-21T19:47:04.489Z	regs-workgroup	machines=1	MIPS=3.40	budget=35772
+2026-12-21T19:47:09.671Z	base	machines=256	MIPS=706.05	budget=23924
+2026-12-21T19:47:14.794Z	regs-workgroup	machines=256	MIPS=710.91	budget=26165
+2026-12-21T19:47:19.960Z	base	machines=1024	MIPS=2753.01	budget=22894
+2026-12-21T19:47:25.143Z	regs-workgroup	machines=1024	MIPS=2831.79	budget=20932
+2026-12-21T19:47:30.293Z	base	machines=1	MIPS=3.15	budget=20032
+2026-12-21T19:47:35.380Z	regs-workgroup	machines=1	MIPS=3.39	budget=37381
+2026-12-21T19:47:40.551Z	base	machines=256	MIPS=703.78	budget=20932
+2026-12-21T19:47:45.728Z	regs-workgroup	machines=256	MIPS=728.36	budget=23924
+2026-12-21T19:47:50.880Z	base	machines=1024	MIPS=2780.83	budget=23924
+2026-12-21T19:47:56.001Z	regs-workgroup	machines=1024	MIPS=2856.09	budget=23924
+2026-12-21T19:50:10.519Z	warpmark	base	machines=1	MIPS=3.43	budget=21910
+2026-12-21T19:50:22.082Z	warpmark	regs-private	machines=1	MIPS=3.15	budget=31301
+2026-12-21T19:50:27.258Z	warpmark	base	machines=256	MIPS=726.69	budget=23924
+2026-12-21T19:50:32.366Z	warpmark	regs-private	machines=256	MIPS=700.18	budget=26167
+2026-12-21T19:50:37.531Z	warpmark	base	machines=1024	MIPS=2854.33	budget=23924
+2026-12-21T19:50:42.663Z	warpmark	regs-private	machines=1024	MIPS=2769.97	budget=20932
+2026-12-21T19:50:47.781Z	warpmark	base	machines=1	MIPS=3.41	budget=37381
+2026-12-21T19:50:52.896Z	warpmark	regs-private	machines=1	MIPS=3.14	budget=20933
+2026-12-21T19:50:58.051Z	warpmark	base	machines=256	MIPS=726.82	budget=23924
+2026-12-21T19:51:03.189Z	warpmark	regs-private	machines=256	MIPS=705.52	budget=23924
+2026-12-21T19:51:08.343Z	warpmark	base	machines=1024	MIPS=2837.40	budget=20932
+2026-12-21T19:51:13.526Z	warpmark	regs-private	machines=1024	MIPS=2767.44	budget=23924
+2026-12-21T19:51:27.149Z	random	base	machines=256	MIPS=1685.86	budget=83440
+2026-12-21T19:51:38.254Z	random	regs-private	machines=256	MIPS=1534.21	budget=83440
+2026-12-21T19:51:46.407Z	random	base	machines=1024	MIPS=2209930774921.79	budget=83440
+2026-12-21T19:51:55.171Z	random	regs-private	machines=1024	MIPS=1992558280822.87	budget=83440
+2026-12-21T19:52:02.275Z	random	base	machines=256	MIPS=266628555845.79	budget=104300
+2026-12-21T19:52:08.453Z	random	regs-private	machines=256	MIPS=1185.22	budget=83440
+2026-12-21T19:52:16.547Z	random	base	machines=1024	MIPS=2209168589654.98	budget=83440
+2026-12-21T19:52:25.165Z	random	regs-private	machines=1024	MIPS=1992186450087.52	budget=83440
+2026-12-21T19:52:51.438Z	random	base	machines=1	Msteps_per_s=3.12	budget=23925
+2026-12-21T19:53:00.919Z	random	regs-private	machines=1	Msteps_per_s=2.84	budget=21875
+2026-12-21T19:53:07.949Z	random	base	machines=256	Msteps_per_s=52.10	budget=104300
+2026-12-21T19:53:14.148Z	random	regs-private	machines=256	Msteps_per_s=47.45	budget=83440
+2026-12-21T19:53:22.167Z	random	base	machines=1024	Msteps_per_s=198.36	budget=83440
+2026-12-21T19:53:30.854Z	random	regs-private	machines=1024	Msteps_per_s=180.14	budget=83440
+2026-12-21T19:53:35.921Z	random	base	machines=1	Msteps_per_s=3.11	budget=20000
+2026-12-21T19:53:41.029Z	random	regs-private	machines=1	Msteps_per_s=2.84	budget=20000
+2026-12-21T19:53:48.061Z	random	base	machines=256	Msteps_per_s=52.12	budget=104300
+2026-12-21T19:53:54.292Z	random	regs-private	machines=256	Msteps_per_s=47.43	budget=83440
+2026-12-21T19:54:02.527Z	random	base	machines=1024	Msteps_per_s=198.35	budget=83440
+2026-12-21T19:54:11.127Z	random	regs-private	machines=1024	Msteps_per_s=178.88	budget=83440

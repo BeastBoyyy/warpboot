@@ -47,3 +47,15 @@
 2026-12-21T19:41:45.094Z	auto	machines=1	instructions=2870914	ms=1146	MIPS=2.50	budget=21875
 2026-12-21T19:41:45.094Z	auto	machines=64	instructions=183738496	ms=1078	MIPS=170.40	budget=20000
 2026-12-21T19:41:45.094Z	auto	machines=256	instructions=734953984	ms=1100	MIPS=668.44	budget=20000
+2026-12-21T19:45:59.615Z	regs-workgroup	machines=1	instructions=2870914	ms=1050	MIPS=2.73	budget=27343
+2026-12-21T19:45:59.615Z	regs-workgroup	machines=64	instructions=183738496	ms=1002	MIPS=183.37	budget=20000
+2026-12-21T19:45:59.615Z	regs-workgroup	machines=256	instructions=734953984	ms=999	MIPS=735.69	budget=20000
+2026-12-21T19:46:08.940Z	base	machines=1	instructions=2870914	ms=1290	MIPS=2.22	budget=26165
+2026-12-21T19:46:08.940Z	base	machines=64	instructions=183738496	ms=1046	MIPS=175.74	budget=20000
+2026-12-21T19:46:08.940Z	base	machines=256	instructions=734953984	ms=1044	MIPS=704.32	budget=20000
+2026-12-21T19:46:18.278Z	regs-workgroup	machines=1	instructions=2870914	ms=1200	MIPS=2.39	budget=29906
+2026-12-21T19:46:18.279Z	regs-workgroup	machines=64	instructions=183738496	ms=989	MIPS=185.71	budget=20000
+2026-12-21T19:46:18.279Z	regs-workgroup	machines=256	instructions=734953984	ms=1048	MIPS=701.49	budget=27343
+2026-12-21T19:46:28.223Z	base	machines=1	instructions=2870914	ms=1255	MIPS=2.29	budget=23925
+2026-12-21T19:46:28.223Z	base	machines=64	instructions=183738496	ms=1074	MIPS=171.08	budget=20000
+2026-12-21T19:46:28.223Z	base	machines=256	instructions=734953984	ms=1066	MIPS=689.39	budget=20000

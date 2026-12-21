@@ -7,10 +7,11 @@ const label = process.argv[2] ?? 'run';
 const counts = (process.argv[3] ?? '1,64,256').split(',').map(Number);
 const pipeline = process.env.PIPELINE === '1';
 const fixedBudget = Number(process.env.BUDGET ?? 0);   // >0: fixed steps per dispatch, auto-tune off
+const experiment = process.env.EXPERIMENT ?? '';       // name in gpu/experiments.ts
 const { browser, page } = await openPage({ quiet: true });
 const rows: string[] = [];
 for (const n of counts) {
-  const r = await page.evaluate(async ({ n, pipeline, fixedBudget }) => {
+  const r = await page.evaluate(async ({ n, pipeline, fixedBudget, experiment }) => {
     const { getDevice } = await import('/gpu/device.ts');
     const { GpuMachines } = await import('/gpu/machines.ts');
     const { Runner, instret } = await import('/gpu/runner.ts');
@@ -18,7 +19,8 @@ for (const n of counts) {
     const { S } = await import('/ref/layout.ts');
     const device = await getDevice();
     const bytes = new Uint8Array(await (await fetch('/build/guest/warpmark.elf')).arrayBuffer());
-    const runner = await Runner.create(await GpuMachines.load(device, Array.from({ length: n }, () => testMachine(bytes))));
+    const { EXPERIMENTS } = await import('/gpu/experiments.ts');
+    const runner = await Runner.create(await GpuMachines.load(device, Array.from({ length: n }, () => testMachine(bytes)), { patch: experiment ? EXPERIMENTS[experiment] : undefined }));
     runner.pipeline = pipeline;
     if (fixedBudget) { runner.autotune = false; runner.budget = fixedBudget; }
     const t0 = performance.now();
@@ -29,7 +31,7 @@ for (const n of counts) {
     let total = 0; for (let m = 0; m < n; m++) total += instret(st, m);
     const ms = performance.now() - t0;
     return { n, total, ms, budget: runner.budget };
-  }, { n, pipeline, fixedBudget });
+  }, { n, pipeline, fixedBudget, experiment });
   const row = `${label}\tmachines=${r.n}\tinstructions=${r.total}\tms=${r.ms.toFixed(0)}\tMIPS=${(r.total / r.ms / 1e3).toFixed(2)}\tbudget=${r.budget}`;
   console.log(row); rows.push(row);
 }

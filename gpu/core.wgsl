@@ -373,7 +373,7 @@ fn mmio_write(pa: u32, val: u32) -> bool {
 // ---- SBI ---------------------------------------------------------------------------------------
 
 fn sbi() -> bool {
-  let eid = X[17u]; let fid = X[16u]; let a0 = X[10u]; let a1 = X[11u];
+  let eid = XW[(17u) * 64u + LID]; let fid = XW[(16u) * 64u + LID]; let a0 = XW[(10u) * 64u + LID]; let a1 = XW[(11u) * 64u + LID];
   var err = 0u; var val = 0u;
   if (eid < 0x10u) {
     switch (eid) {
@@ -384,7 +384,7 @@ fn sbi() -> bool {
       case 0x05u, 0x06u, 0x07u: {}
       default: { err = 0xfffffffeu; }
     }
-    X[10u] = err;
+    XW[(10u) * 64u + LID] = err;
     return true;
   }
   switch (eid) {
@@ -405,7 +405,7 @@ fn sbi() -> bool {
     case 0x53525354u: { if (fid == 0u) { s_HALT = HALT_SHUTDOWN; } else { err = 0xfffffffeu; } }
     default: { err = 0xfffffffeu; }
   }
-  X[10u] = err; X[11u] = val;
+  XW[(10u) * 64u + LID] = err; XW[(11u) * 64u + LID] = val;
   return true;
 }
 
@@ -538,8 +538,8 @@ fn exec() -> bool {
   let f3 = (inst >> 12u) & 7u;
   let rs1 = (inst >> 15u) & 31u;
   let rs2 = (inst >> 20u) & 31u;
-  let a = X[rs1];
-  let b = X[rs2];
+  let a = XW[(rs1) * 64u + LID];
+  let b = XW[(rs2) * 64u + LID];
   let immi = u32(sx(inst) >> 20u);
   var npc = pc + 4u;
   var v = 0u;
@@ -757,7 +757,7 @@ fn exec() -> bool {
   }
 
   if (exc != NONE) { trap(exc, tval); tick(); return true; }
-  if (wr && rd != 0u) { X[rd] = v; }
+  if (wr && rd != 0u) { XW[(rd) * 64u + LID] = v; }
   s_PC = npc;
   if (!instret_written) {
     let lo = s_INSTRET_LO + 1u;
@@ -769,7 +769,8 @@ fn exec() -> bool {
 }
 
 @compute @workgroup_size(64)
-fn run(@builtin(global_invocation_id) gid: vec3u) {
+fn run(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) lidx: u32) {
+  LID = lidx;
   let m = gid.x;
   if (m >= P.count) { return; }
   load_state(m * S_WORDS);

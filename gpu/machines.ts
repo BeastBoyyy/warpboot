@@ -54,7 +54,8 @@ export class GpuMachines {
 
   static async create(device: GPUDevice, count: number, baseWords: number, o: GpuOptions = {}): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, baseWords, o);
-    g.pipeline = await compile(device, wgslPrivateState() + (o.patch ? o.patch(core) : core), 'run');
+    const src = wgslPrivateState() + core;
+    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run');
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
       entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc].map((buffer, binding) => ({ binding, resource: { buffer } })),

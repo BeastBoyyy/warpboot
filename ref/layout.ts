@@ -65,8 +65,10 @@ export function wgslConsts(): string {
 export function wgslPrivateState(): string {
   const lines: string[] = [];
   const fields = Object.entries(S).filter(([k]) => k !== 'X' && k !== 'WORDS');
-  lines.push('var<private> X: array<u32, 32>;', ...fields.map(([k]) => `var<private> s_${k}: u32;`));
-  lines.push('fn load_state(b: u32) {', '  for (var i = 0u; i < 32u; i++) { X[i] = st[b + i]; }', ...fields.map(([k, v]) => `  s_${k} = st[b + ${v}u];`), '}');
-  lines.push('fn save_state(b: u32) {', '  for (var i = 1u; i < 32u; i++) { st[b + i] = X[i]; }', ...fields.map(([k, v]) => `  st[b + ${v}u] = s_${k};`), '}');
+  // Registers live in workgroup memory, [reg * 64 + lane] (a dynamically indexed private array would be
+  // local memory); LID is the lane. Measured faster: bench/results/optimizations.md.
+  lines.push('var<workgroup> XW: array<u32, 2048>;', 'var<private> LID: u32;', ...fields.map(([k]) => `var<private> s_${k}: u32;`));
+  lines.push('fn load_state(b: u32) {', '  for (var i = 0u; i < 32u; i++) { XW[i * 64u + LID] = st[b + i]; }', ...fields.map(([k, v]) => `  s_${k} = st[b + ${v}u];`), '}');
+  lines.push('fn save_state(b: u32) {', '  for (var i = 1u; i < 32u; i++) { st[b + i] = XW[i * 64u + LID]; }', ...fields.map(([k, v]) => `  st[b + ${v}u] = s_${k};`), '}');
   return lines.join('\n') + '\n';
 }

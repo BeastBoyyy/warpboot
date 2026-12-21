@@ -16,7 +16,13 @@ time including readbacks. Hardware: NVIDIA RTX 4050 Laptop (6 GB), driver 621.14
 | 5 | Fetch cache: page of the last fetch + RAM index of its first word; fetches in that page skip translation and the copy-on-write lookup | 2.44-2.83 | 167.4-168.8 | 678.9-683.2 | yes |
 | 7 | Decoded-instruction cache (16-entry instruction-word cache in private memory, generation-flushed; decode itself is a few shifts) | 2.17-2.27 | 164.0-166.6 | 665.2-667.1 | no (slower than row 5: private arrays live in local memory, the RAM word is already in L1) |
 | 8 | Per-dispatch budget: fixed 2,000 / 20,000 / 200,000 steps vs auto-tuned to ~8 ms | 1.66 / 2.25 / 2.51 vs 2.50 | 108.3 / 163.9 / 186.5 vs 170.4 | 429.0 / 686.6 / 742.5 vs 668.4 | auto-tune kept: fewer, longer dispatches give up to +8% throughput but 80+ ms dispatches stall the page and approach the 2 s Windows GPU timeout as machines grow; `runner.targetMs` can be raised for batch work |
+| 9 | Register file in workgroup memory (`[reg * 64 + lane]`) instead of a private array | 3.40-3.43 vs 3.14-3.15 | — | 726.7-728.4 vs 700.2-705.5 | yes |
 | 6 | Splitting the big `switch` into functions | — | — | — | not applicable: the core is already ~20 WGSL functions and DXC inlines all of them; compile time 3.7-3.8 s (`node bench/compile.ts`) |
+
+Row 9 uses the time-based A/B bench `node bench/exp.ts base,regs-private 1,256,1024 2` (warpmark-loop, 1 s warm-up,
+4 s measured, variants alternated; the column "64" is replaced by 1,024 machines: 2,837-2,854 vs 2,767-2,770 MIPS).
+On divergent random programs (`WORKLOAD=random`) it is also ahead: 1 machine 3.11-3.12 vs 2.84 M steps/s,
+256: 52.1 vs 47.4, 1,024: 198.4 vs 178.9-180.1. Raw rows: `bench/results/exp.tsv`.
 
 Rows 3-4 are two alternating runs each (`node bench/mips.ts tlb-code`, `PIPELINE=1 node bench/mips.ts tlb+pipeline`);
 the TLB's bare-metal cost is the store snoop in `ram_wr` plus the extra branch in `translate`. Row 5: two runs of
