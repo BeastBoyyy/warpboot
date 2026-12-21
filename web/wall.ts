@@ -38,7 +38,14 @@ export function startWall(runner: Runner, term: Terminal, canvas: HTMLCanvasElem
     const m = Math.floor((e.clientY - r.top) / ch) * cols + Math.floor((e.clientX - r.left) / cw);
     if (m < n) select(m);
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'F2') { broadcast = !broadcast; e.preventDefault(); } });
+  // F2 toggles typing to every machine. Caught in the capture phase, before xterm.js (which stops keydown
+  // propagation and would otherwise send F2's escape sequence to the guest).
+  term.attachCustomKeyEventHandler((e) => e.key !== 'F2');
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'F2') return;
+    broadcast = !broadcast;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
 
   return function draw(dtMs: number) {
     const st = runner.st;

@@ -11,7 +11,11 @@ test(`${N} Linux machines run hello concurrently`, { skip: !existsSync('build/gu
   const { page, close } = await openApp(`?wall=${N}&snapshot=./booted.snap`);
   try {
     await page.waitForFunction(() => (window as any).warpboot?.runner, null, { timeout: 120_000 });
-    await page.evaluate((n) => { const r = (window as any).warpboot.runner; for (let m = 0; m < n; m++) r.type(m, 'hello\n'); }, N);
+    // Through the page's own UI: focus the terminal, F2 = type to all machines, type the command.
+    await page.locator('.xterm').click();
+    await page.keyboard.press('F2');
+    await page.waitForFunction(() => /typing to ALL/.test(document.querySelector('.wallinfo')!.textContent!), null, { timeout: 10_000 });
+    await page.keyboard.type('hello\n', { delay: 20 });
     const t0 = Date.now();
     const done = await (await page.waitForFunction((n) => {
       const w = (window as any).warpboot; let d = 0;

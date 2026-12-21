@@ -53,9 +53,10 @@ await ctx.close(); await browser.close(); await server.close();
 const webm = readdirSync('build/video').map((f) => 'build/video/' + f)[0];
 mkdirSync('docs/media', { recursive: true });
 const gif = `docs/media/${what}.gif`;
-const fps = 10, width = what === 'harness' ? 880 : 960;
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-vf', `fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=stats_mode=diff`, 'build/video/palette.png']);
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-i', 'build/video/palette.png', '-lavfi', `fps=${fps},scale=${width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, gif]);
+const fps = what === 'hero' ? 8 : 10, width = what === 'harness' ? 880 : what === 'hero' ? 880 : 960;
+const colors = what === 'hero' ? ':max_colors=64' : '';  // keeps the hero GIF under the 8 MB README budget
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-vf', `fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=stats_mode=diff${colors}`, 'build/video/palette.png']);
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-i', 'build/video/palette.png', '-lavfi', `fps=${fps},scale=${width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=${what === 'hero' ? 5 : 4}:diff_mode=rectangle`, gif]);
 console.log(`${gif}: ${(statSync(gif).size / 1e6).toFixed(2)} MB (from ${webm})`);
 if (what === 'hero') {
   // Full-quality MP4 for the release (not in git).
