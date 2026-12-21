@@ -8,7 +8,11 @@ import { S, IO, IO_WORDS, MAP, TX_BYTES, RX_BYTES } from '../ref/layout.ts';
 import { ramHash } from '../ref/hash.ts';
 import { disasm } from '../ref/disasm.ts';
 
-export interface DiffOptions { chunk: number; chunks: number; rxEvery?: number; onChunk?: (done: number, steps: number) => void; patch?: (wgsl: string) => string; cow?: boolean }
+export interface DiffOptions {
+  chunk: number; chunks: number; rxEvery?: number; onChunk?: (done: number, steps: number) => void; patch?: (wgsl: string) => string; cow?: boolean;
+  rx?: (chunk: number, machine: number) => number;   // byte to type after this chunk (-1: none); overrides rxEvery
+  onTx?: (machine: number, bytes: Uint8Array) => void; // console output (reference side) after each chunk
+}
 export interface DiffResult { machines: number; steps: number; chunks: number; mismatch?: string; ms: number }
 
 const NAMES = Object.fromEntries(Object.entries(S).map(([k, v]) => [v, k]));
@@ -24,6 +28,12 @@ function restore(sn: Snap): Machine {
 }
 
 function upload(g: GpuMachines, i: number, m: Machine) { g.writeState(i, m.s); g.writeIo(i, m.io); }
+
+function txBytes(m: Machine): Uint8Array {
+  const n = (m.io[IO.TX_HEAD] - m.io[IO.TX_TAIL]) >>> 0, out = new Uint8Array(n);
+  for (let k = 0; k < n; k++) { const p = (m.io[IO.TX_TAIL] + k) & (TX_BYTES - 1); out[k] = (m.io[IO.DATA + (p >>> 2)] >>> ((p & 3) * 8)) & 0xff; }
+  return out;
+}
 
 /** Host-side IO between chunks, applied identically to both sides: drain TX, sometimes feed one RX byte. */
 function hostIo(m: Machine, feed: number) {
@@ -61,7 +71,11 @@ export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptio
         return { machines: n, steps, chunks: c + 1, ms: performance.now() - t0, mismatch: `machine ${i}, chunk ${c} (steps ${c * opt.chunk}..${(c + 1) * opt.chunk})\n${report}` };
       }
     }
-    refs.forEach((m, i) => { hostIo(m, opt.rxEvery && (c * n + i) % opt.rxEvery === 0 ? (c * 31 + i * 7) & 0xff : -1); upload(g, i, m); });
+    refs.forEach((m, i) => {
+      if (opt.onTx) opt.onTx(i, txBytes(m));
+      const feed = opt.rx ? opt.rx(c, i) : opt.rxEvery && (c * n + i) % opt.rxEvery === 0 ? (c * 31 + i * 7) & 0xff : -1;
+      hostIo(m, feed); upload(g, i, m);
+    });
     opt.onChunk?.(c + 1, steps);
   }
   return { machines: n, steps, chunks: opt.chunks, ms: performance.now() - t0 };
