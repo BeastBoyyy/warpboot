@@ -30,7 +30,7 @@ async function start() {
   const bytes = new Uint8Array(await resp.arrayBuffer());
   const m = elf ? testMachine(bytes) : linuxMachine(bytes, undefined, q.get('bootargs') ?? DEFAULT_BOOTARGS);
   const g = await GpuMachines.load(device, [m]);
-  const runner = new Runner(g);
+  const runner = await Runner.create(g);
   (window as any).warpboot = { runner, term, output: '' };
   runner.onOutput = (_, bytes) => { term.write(bytes); (window as any).warpboot.output += new TextDecoder().decode(bytes); };
   term.onData((d) => runner.type(0, d));
@@ -41,7 +41,7 @@ async function start() {
     await runner.frame();
     const now = performance.now();
     if (now - last > 500) {
-      const st = await runner.state();
+      const st = runner.st;
       const ir = instret(st);
       const cyc = st[S.CYCLE_LO] + st[S.CYCLE_HI] * 2 ** 32;
       stats.textContent = `${((ir - lastInstret) / ((now - last) / 1000) / 1e6).toFixed(1)} MIPS · guest time ${(cyc / TIMEBASE_HZ).toFixed(2)} s · ${(ir / 1e6).toFixed(0)} M instructions · budget ${runner.budget}/dispatch`;

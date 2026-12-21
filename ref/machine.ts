@@ -39,7 +39,7 @@ export class Machine {
   /** Run up to `budget` steps (instructions or traps). Returns the steps done; fewer if halted, asleep or stalled. */
   run(budget: number): number {
     const s = this.s;
-    if (s[S.HALT] !== 0) { s[S.LAST_STEPS] = 0; return 0; }
+    if (s[S.HALT] !== 0) { s[S.LAST_STEPS] = 0; s[S.TXH] = this.io[IO.TX_HEAD]; s[S.RXT] = this.io[IO.RX_TAIL]; return 0; }
     this.updateIrq();
     const tipBit = s[S.FLAGS] & F_SBI ? 1 << 5 : 1 << 7;
     let n = 0;
@@ -64,6 +64,7 @@ export class Machine {
       n++;
     }
     s[S.LAST_STEPS] = n;
+    s[S.TXH] = this.io[IO.TX_HEAD]; s[S.RXT] = this.io[IO.RX_TAIL];
     return n;
   }
 

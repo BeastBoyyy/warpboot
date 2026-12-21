@@ -767,5 +767,7 @@ fn run(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   s_LAST_STEPS = n;
+  s_TXH = io[IOB + IO_TX_HEAD];
+  s_RXT = io[IOB + IO_RX_TAIL];
   save_state(m * S_WORDS);
 }

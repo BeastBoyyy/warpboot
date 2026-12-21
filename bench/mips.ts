@@ -16,12 +16,12 @@ for (const n of counts) {
     const { S } = await import('/ref/layout.ts');
     const device = await getDevice();
     const bytes = new Uint8Array(await (await fetch('/build/guest/warpmark.elf')).arrayBuffer());
-    const runner = new Runner(await GpuMachines.load(device, Array.from({ length: n }, () => testMachine(bytes))));
+    const runner = await Runner.create(await GpuMachines.load(device, Array.from({ length: n }, () => testMachine(bytes))));
     const t0 = performance.now();
-    let st = await runner.state(), frames = 0;
+    let st = runner.st, frames = 0;
     const halted = () => { for (let m = 0; m < n; m++) if (st[m * S.WORDS + S.HALT] === 0) return false; return true; };
-    while (!halted()) { await runner.frame(); frames++; if (frames % 4 === 0) st = await runner.state(); }
-    st = await runner.state();
+    while (!halted()) { await runner.frame(); frames++; st = runner.st; }
+    st = runner.st;
     let total = 0; for (let m = 0; m < n; m++) total += instret(st, m);
     const ms = performance.now() - t0;
     return { n, total, ms, budget: runner.budget };

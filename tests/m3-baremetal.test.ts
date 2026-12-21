@@ -30,12 +30,12 @@ test('bare metal on the GPU', { timeout: 600_000 }, async () => {
         const { S } = await import('/ref/layout.ts');
         const device = await getDevice();
         const bytes = new Uint8Array(await (await fetch(`/build/guest/${name}.elf`)).arrayBuffer());
-        const runner = new Runner(await GpuMachines.load(device, [testMachine(bytes)]));
+        const runner = await Runner.create(await GpuMachines.load(device, [testMachine(bytes)]));
         let out = '';
         runner.onOutput = (_m: number, b: Uint8Array) => { out += new TextDecoder().decode(b); };
         const t0 = performance.now();
-        let st = await runner.state();
-        while (st[S.HALT] === 0) { await runner.frame(); st = await runner.state(); }
+        let st = runner.st;
+        while (st[S.HALT] === 0) { await runner.frame(); st = runner.st; }
         return { out, instret: instret(st), ms: performance.now() - t0, halt: st[S.HALT], budget: runner.budget };
       }, name);
       process.stdout.write(gpu.out);
