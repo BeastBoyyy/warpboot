@@ -12,7 +12,6 @@ time including readbacks. Hardware: NVIDIA RTX 4050 Laptop (6 GB), driver 621.14
 | 2 | Copy-on-write RAM support compiled in (machines here use private RAM) | 2.40 | 163.4 | 640.4 | yes (needed for M6) |
 | 3 | TLB (1 fetch + 1 data entry, store-snooped) — cost on bare metal, where nothing is translated | 2.15-2.18 | 154.0-156.8 | 609.1-620.6 | yes (pays off under Sv32, see Linux) |
 | 4 | Non-stalling readback: next batch queued before this batch's state is mapped (`runner.pipeline`) | 2.23-2.26 | 163.0-164.3 | 653.8-658.9 | yes (page default) |
-
 | 5 | Fetch cache: page of the last fetch + RAM index of its first word; fetches in that page skip translation and the copy-on-write lookup | 2.44-2.83 | 167.4-168.8 | 678.9-683.2 | yes |
 | 7 | Decoded-instruction cache (16-entry instruction-word cache in private memory, generation-flushed; decode itself is a few shifts) | 2.17-2.27 | 164.0-166.6 | 665.2-667.1 | no (slower than row 5: private arrays live in local memory, the RAM word is already in L1) |
 | 8 | Per-dispatch budget: fixed 2,000 / 20,000 / 200,000 steps vs auto-tuned to ~8 ms | 1.66 / 2.25 / 2.51 vs 2.50 | 108.3 / 163.9 / 186.5 vs 170.4 | 429.0 / 686.6 / 742.5 vs 668.4 | auto-tune kept: fewer, longer dispatches give up to +8% throughput but 80+ ms dispatches stall the page and approach the 2 s Windows GPU timeout as machines grow; `runner.targetMs` can be raised for batch work |
@@ -32,6 +31,24 @@ the TLB's bare-metal cost is the store snoop in `ram_wr` plus the extra branch i
 `node bench/mips.ts fetch-cache` (no pipelining), compared with row 3. Every kept change passed the differential
 runs (1.02e8 steps plain, 1.02e8 with paging, 5.1e7 paging + copy-on-write, 0 mismatches) and its planted-bug
 variant is caught (`tests/m2-diff-planted.test.ts`).
+
+## Under Linux: TLB and fetch cache
+
+`node bench/linux-boot-ab.ts base,no-tlb,no-fetch-cache,no-tlb-no-fetch-cache 2`: one machine boots Linux to the
+shell prompt on the GPU (~46.7 M instructions, Sv32 on from early boot), each variant twice, alternated. The
+variants turn off the kept change by making its lookup never hit (`gpu/experiments.ts`). Raw rows:
+`bench/results/linux-boot-ab.tsv`.
+
+| # | Variant | Boot to prompt | MIPS |
+|---|---|---|---|
+| 13 | current core (TLB + fetch cache) | 16.97-17.12 s | 2.73-2.76 |
+| | no TLB (every translation walks the tables) | 18.40-18.51 s | 2.52-2.54 |
+| | no fetch cache (every fetch translates) | 21.19-21.54 s | 2.17-2.21 |
+| | neither | 30.76-31.02 s | 1.51-1.52 |
+
+Together they make the Linux boot 1.82x faster; each alone recovers most of it because each removes most of
+the other's work (the fetch cache skips the fetch TLB; the TLB makes a fetch-cache miss cheap). This is what
+row 3's bare-metal cost buys.
 
 Experiments that changed nothing or made it worse (not kept):
 

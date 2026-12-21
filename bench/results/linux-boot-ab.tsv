@@ -1,0 +1,8 @@
+2026-12-21T21:54:13.897Z	base	seconds=17.12	instret=46758694	MIPS=2.73	prompt=true
+2026-12-21T21:54:38.087Z	no-tlb	seconds=18.51	instret=46714382	MIPS=2.52	prompt=true
+2026-12-21T21:55:06.356Z	no-fetch-cache	seconds=21.54	instret=46703001	MIPS=2.17	prompt=true
+2026-12-21T21:55:43.463Z	no-tlb-no-fetch-cache	seconds=31.02	instret=46702117	MIPS=1.51	prompt=true
+2026-12-21T21:56:00.663Z	base	seconds=16.97	instret=46766626	MIPS=2.76	prompt=true
+2026-12-21T21:56:19.286Z	no-tlb	seconds=18.40	instret=46704368	MIPS=2.54	prompt=true
+2026-12-21T21:56:40.687Z	no-fetch-cache	seconds=21.19	instret=46746064	MIPS=2.21	prompt=true
+2026-12-21T21:57:11.688Z	no-tlb-no-fetch-cache	seconds=30.76	instret=46709666	MIPS=1.52	prompt=true
