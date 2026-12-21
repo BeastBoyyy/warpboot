@@ -14,7 +14,7 @@ test('interactive shell on the GPU', { skip: !haveImage() && 'no build/guest/Ima
     await page.keyboard.type(cmd + '\n', { delay: 5 });
     await page.waitForFunction(({ before, src }) => {
       const o: string = (window as any).warpboot.output.slice(before);
-      return new RegExp(src).test(o) && /\$ $/.test(o.trimEnd() + ' ');
+      return new RegExp(src).test(o) && /[#$] $/.test(o);
     }, { before, src: expect.source }, { timeout, polling: 500 });
     const o = (await out()).slice(before);
     console.log(o.trim());
