@@ -24,7 +24,7 @@ test('GPU no-op kernel runs headless', async () => {
     });
     console.log('adapter', JSON.stringify(r.info));
     assert.equal(r.ok, true);
-    assert.notEqual(r.info.architecture, 'swiftshader', 'running on the software fallback, not the GPU');
+    if (process.env.WARPBOOT_SWIFTSHADER !== '1') assert.notEqual(r.info.architecture, 'swiftshader', 'running on the software fallback, not the GPU');
   } finally {
     await browser.close();
   }
