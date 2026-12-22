@@ -1,0 +1,2 @@
+2026-12-21T21:36:50.225Z ref-boot steps=47000000 instret=46998390 prompt=true halt=0x0 pc=0xc002d714 seconds=5.1 MIPS=9.2 consoleHash=0x337fc37c
+2026-12-21T22:03:05.970Z ref-boot steps=47000000 instret=46998390 prompt=true halt=0x0 pc=0xc002d714 seconds=5.6 MIPS=8.4 consoleHash=0x337fc37c

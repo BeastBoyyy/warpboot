@@ -20,3 +20,35 @@ button:hover, .btn:hover { border-color: #58a6ff; }
 #grid i.bad { background: #f85149; box-shadow: 0 0 0 2px #fff; }
 #report { font-size: 13px; line-height: 1.35; white-space: pre-wrap; }
 #report.bad { border-left: 3px solid #f85149; padding-left: .8rem; }
+#faults { max-width: 1240px; }
+#faults p { max-width: 900px; }
+#faults select { font: inherit; color: var(--fg); background: #161b22; border: 1px solid #30363d; border-radius: 4px; }
+#legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: .8rem 0; }
+#legend span { cursor: default; white-space: nowrap; color: var(--dim); }
+#legend b { color: var(--fg); font-weight: 600; }
+#lab { display: flex; flex-wrap: wrap; gap: 1.2rem; align-items: flex-start; }
+#cells { display: grid; grid-template-columns: repeat(auto-fill, 13px); gap: 2px; flex: 1 1 480px; max-width: 720px; }
+#cells i, #legend i { display: inline-block; box-sizing: border-box; width: 13px; height: 13px; border-radius: 3px; font: 700 10px/13px ui-monospace, Consolas, monospace; text-align: center; color: #0b0d10; }
+#cells i { cursor: pointer; }
+#legend i { vertical-align: -2px; }
+#faults .waiting { border: 1px solid #30363d; }
+#faults .latent { background: #338ced; }
+#faults .strayed { background: #00a888; }
+#faults .vanished { background: #252b33; }
+#faults .masked { background: #6b7480; }
+#faults :is(.sdc, .crash, .kernel, .hang) { background: #e76624; }
+#faults i.sdc::after { content: '!'; }
+#faults i.crash::after { content: 'c'; }
+#faults i.kernel::after { content: 'k'; }
+#faults i.hang::after { content: 'h'; }
+#cells i.chosen { outline: 2px solid #fff; }
+#cells[data-only=waiting] i:not(.waiting),
+#cells[data-only=latent] i:not(.latent),
+#cells[data-only=strayed] i:not(.strayed),
+#cells[data-only=vanished] i:not(.vanished),
+#cells[data-only=masked] i:not(.masked),
+#cells[data-only=sdc] i:not(.sdc),
+#cells[data-only=crash] i:not(.crash),
+#cells[data-only=kernel] i:not(.kernel),
+#cells[data-only=hang] i:not(.hang) { opacity: .15; }
+#detail { flex: 1 1 360px; margin: 0; padding: .8rem; border: 1px solid #1c2128; border-radius: 4px; font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto; }

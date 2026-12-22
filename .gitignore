@@ -1,11 +1,11 @@
 node_modules/
 dist/
 *.log
+!bench/results/*.log
 build/
 tools/
 kernel/out/
 test-results/
 playwright-report/
 .vite/
-kernel/out/
 native/target/

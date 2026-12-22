@@ -1,0 +1,180 @@
+% Build: tectonic paper/warpboot.tex (writes paper/warpboot.pdf). Every number is a macro or table written by
+% `node bench/fault-report.ts` into paper/gen/; figures are docs/media/fault-*.svg converted by the same script.
+\documentclass[10pt,twocolumn]{article}
+\usepackage[a4paper,margin=18mm]{geometry}
+\usepackage{graphicx,booktabs,url,microtype,amsmath}
+\usepackage[hidelinks]{hyperref}
+\input{gen/numbers.tex}
+\title{Latent Faults Stay in Step:\\Whole-System Fault Injection on a GPU}
+\author{BeastBoyyy\\\small\url{https://github.com/BeastBoyyy/warpboot}}
+\date{December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A fault-injection campaign runs the same program thousands of times, each time with one flipped bit. We ask whether these
+runs stay close enough to each other for a GPU to execute them together, when every run is a complete computer: a RISC-V
+machine with virtual memory that runs Linux and real programs. We find that they split into two kinds. A \emph{latent} run
+carries wrong data but still executes the instructions of the fault-free run; thousands of them execute in step and cost a
+GPU little. A \emph{strayed} run executes other instructions, and is as expensive on a GPU as any divergent thread. We use
+this in a campaign engine that scouts every fault on the CPU, moves latent runs to the GPU, and keeps strayed ones on the
+CPU. On a laptop (16 CPU threads, one RTX 4050) and ten programs, it is \RegMin--\RegMax{} times as fast as the same
+CPU threads alone for register faults and \MemMin--\MemMax{} times for memory faults, with identical outcomes for all
+\TotalChecked{} fault runs compared. The gain is bounded by $1/(1-\lambda)$, where $\lambda$ is the share of simulated steps that are latent,
+a property of the program and the fault model. A GPU alone is slower than the CPU for these campaigns.
+\end{abstract}
+
+\section{Introduction}
+Bits flip in memories and registers~\cite{dram}. To learn what a flip does to a program or an operating system, one runs
+the system again and again, flips one bit each time, and looks at the outcome~\cite{gu2003,gu2004,failstar}. A
+campaign needs thousands of runs per program, so tools avoid work: they start from
+checkpoints~\cite{gemfi,checkpoints}, prune faults that cannot matter~\cite{berrojo,pitfalls,dataflow}, stop
+runs that have become equal to the fault-free (\emph{golden}) run or to each other~\cite{relyzer,ganges}, and detect endless
+loops~\cite{actor}. What remains is simulation, on CPU cores, one run per core.
+
+The runs are independent, which suggests a GPU. But a GPU executes threads in warps that share one program counter in time.
+If the threads of a warp are at different instructions, they take turns. An instruction-set simulator is a
+bad case: on our emulator, machines that run different random programs reach about a tenth of the throughput of machines that run the same one.
+
+A campaign is not a set of different programs, though. It is one execution, repeated with a tiny change. This paper
+measures how long the repetitions stay together and builds a campaign engine on the answer. Contributions:
+\begin{itemize}\setlength\itemsep{0pt}
+\item A measurement of how whole-system fault runs behave on SIMT hardware: latent runs remain nearly as cheap as fault-free copies
+as their number grows, strayed runs do not (Section~\ref{sec:coherence}).
+\item A campaign engine that splits work by this property, with golden-relative memory: a run's private memory on the
+GPU is only what differs from the golden run (Section~\ref{sec:method}).
+\item An evaluation with ten programs on Linux, register and memory faults, against a native baseline with the same
+pruning and early stops, and the bound $1/(1-\lambda)$ on what such a split can gain (Section~\ref{sec:eval}).
+\item Every outcome of every run compared between two engines, and a sample replayed on a third. The comparison
+found a real bug in our GPU engine that $10^9$ steps of differential testing had missed (Section~\ref{sec:verify}).
+\end{itemize}
+We searched for earlier work that runs the faulty machines of a whole-system campaign on a GPU and did not find any; the queries, and
+what could not be searched, are recorded in the repository (\texttt{docs/prior-art.md}).
+
+\section{Background}
+\textbf{The emulator.} WarpBoot emulates a 32-bit RISC-V computer (RV32IMA, machine, supervisor and user modes, Sv32 paging, timer,
+interrupt controller, UART) in a WebGPU compute shader. One GPU thread is one machine. Machines share a RAM image copy-on-write in
+4\,KiB pages. Time is counted in steps (instructions plus traps), so a run is a function of its inputs and can be repeated exactly.
+
+\textbf{Fault model.} One bit flip in one architectural register (x1--x31 or the program counter), or in one bit of the 32\,MiB
+of RAM, at one step. Register, bit, address and step are uniform. This is the usual single-event model at the level of the instruction set;
+it says nothing about which physical upsets reach that level.
+
+\textbf{Golden run.} Linux has booted to its shell. A command is typed, runs a program, and the machine powers off. We record
+the machine every $C=50{,}000$ steps.
+
+\section{Method}\label{sec:method}
+\subsection{Latent and strayed runs}
+After the flip we compare a run with the golden run at each checkpoint. It has \emph{vanished} if registers, control registers, devices,
+console output and memory are equal: the rest of the run is then the golden run. It is \emph{latent} if something
+differs but its program counter is the golden one at the same step. Otherwise it has \emph{strayed}. The test is made only at checkpoints,
+so a latent run may have left the path and come back in between.
+
+\subsection{Splitting a campaign}
+\textbf{Scouts.} CPU threads run every fault from the checkpoint before it to the next one. Most runs that stray or vanish do
+it here. Strays continue on the CPU.
+
+\textbf{Waves.} The GPU follows the golden run from its start, one checkpoint interval per dispatch, and admits each latent run when the
+wave reaches its checkpoint. All machines are therefore at the same step, whatever the time of their fault, and neighbouring threads execute the same instruction at the same time.
+Faults that find no room wait for the next wave.
+
+\textbf{Check pass.} After each interval a second shader compares every machine with the golden checkpoint: it releases vanished and finished
+machines, and hands strays back. A handed-back fault is run again from its checkpoint on the CPU; no machine state is copied, because runs are deterministic.
+
+\textbf{Golden-relative memory.} Each machine has a page table that points to golden pages or private ones. The
+check pass returns every private page that is equal to the golden page of this checkpoint. What stays allocated is the damage: a few pages for most latent runs. Within an
+interval a machine still copies every page it writes, so the number of machines admitted is set by the largest number of pages the golden run changes in one interval, known in advance.
+
+\textbf{End.} When nothing else is left, idle CPU threads also run faults that the GPU still holds. Whoever finishes first decides
+the fault. Both compute the same outcome.
+
+\subsection{Ending runs early}
+Both engines share three stops: \emph{vanished}, as above; \emph{idle}, when a machine sleeps through two whole intervals
+(the program died and the shell waits for input that will not come); and \emph{trap loop}, when nested
+exceptions repeat with equal registers and no store or device access in between, which proves that the run never ends. Everything
+else stops at twice the golden length. Before a campaign, one replay of the golden run finds the first access after each fault: flips that are overwritten first or never read are decided
+without simulation, a known technique~\cite{berrojo,pitfalls}.
+
+\subsection{A core for divergent machines}
+A warp executes the union of its threads' paths. The usual interpreter, a switch with one arm per opcode, makes this union
+long. Our core sends all common instructions, including loads and stores that hit a small TLB, through one straight path with one memory
+access, and leaves the rest to a slow path. This gives \phaseGain{} on machines at 256 different points of one program and costs
+\uniformLoss{} when all machines run in step.
+
+\section{Setup}
+Laptop with an Intel Core i5-13450HX (16 threads), 24\,GB of memory and an NVIDIA RTX 4050 Laptop GPU (6\,GB), Windows 11, Chromium 161 (WebGPU on Direct3D 12). The CPU baseline is our Rust
+interpreter with the same early stops, checkpoints and pruned fault list, at about \cpuMips{} million instructions per second on 16 threads.
+It is an interpreter; a binary translator would be a faster baseline.
+Programs (Table~\ref{tab:speed}): BusyBox \texttt{gzip}, \texttt{sha256sum}, a word count and \texttt{awk} on the text of a novel or on digit records; an 8-bit
+neural network that classifies handwritten digits~\cite{optdigits}; and five Embench programs~\cite{embench}. Golden runs
+take \goldenMin{} to \goldenMax{} million steps. Per program we draw \RegSamples{} register flips and \MemSamples{} memory flips.
+The plan and five hypotheses were committed to the repository before any of this was built.
+
+\section{Evaluation}\label{sec:eval}
+\subsection{Do faulty machines keep a GPU together?}\label{sec:coherence}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{gen/fault-coherence.pdf}
+\caption{Time of one interval of 50,000 steps in the middle of \texttt{sha256}, by kind of machine.}\label{fig:coherence}\end{figure}
+\coherenceText
+
+\subsection{Campaign time}
+\input{gen/speed.tex}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{gen/fault-speedup.pdf}
+\caption{Speedup of CPU + GPU over the same CPU threads, against the share of steps the GPU carried.}\label{fig:speedup}\end{figure}
+\speedText
+
+\subsection{What the flips do}
+\begin{figure*}[t]\centering\includegraphics[width=\textwidth]{gen/fault-outcomes.pdf}
+\caption{Outcomes in per cent. Left: all register flips. Right: memory flips that are read before they are overwritten.}\label{fig:outcomes}\end{figure*}
+\outcomeText
+
+\subsection{Hypotheses}
+\hypothesesText
+
+\section{Verification}\label{sec:verify}
+\textbf{Outcomes.} For every fault run in Table~\ref{tab:speed}, the outcome class, the step at which it was decided, a hash of the
+final machine state and the console output were compared between the CPU campaign and the split campaign. All agree.
+\replayText
+
+\textbf{A bug that random testing missed.} A first version of the split sent every stray to the CPU at once. When we let the GPU keep
+strays, 3 of about 10,000 outcomes differed. All were flips of the two low bits of the program counter. The GPU core raised a misaligned-target
+exception for a branch that was \emph{not} taken if the program counter itself was misaligned. No instruction sequence can
+reach that state, so differential testing with random programs could not either; a bit flip can.
+Fault injection is itself a test of the simulator, in states that programs do not reach.
+
+\section{Related work}
+\textbf{Cheaper campaigns.} Relyzer~\cite{relyzer} and MeRLiN~\cite{merlin} group equivalent faults. GangES~\cite{ganges}
+stops a run when its state equals that of another run in its gang, and discusses earlier work that compares with the
+golden run. FAIL*~\cite{failstar} is a framework for such campaigns; ACTOR~\cite{actor} detects time-outs. GemFI~\cite{gemfi} and
+QEMU-based tools~\cite{qemusurvey} inject into full systems on CPUs. Our split is orthogonal to all of these: it changes
+where the remaining runs execute.
+
+\textbf{Nearly identical machines.} Concurrent fault simulation~\cite{ulrich} has used since 1974 that a faulty circuit is nearly
+identical to the good one: it simulates the good circuit once and only the differences of the faulty ones. SimpliFI~\cite{simplifi} compares processor RTL with checkpoints of the golden run.
+Our starting point is the same observation, one level up. A machine that runs software has a program counter, and what decides the cost on a GPU is not how much state differs but whether the
+program counter does. We do not simulate differences: every machine executes in full, and the GPU makes the equal instruction stream cheap.
+
+\textbf{Linux under faults.} Gu et al.~\cite{gu2003,gu2004} injected errors into the Linux kernel on real machines.
+
+\textbf{Simulation on GPUs.} Circuit-level fault simulation~\cite{smalldelay} and RTL simulation with many
+stimuli~\cite{rtlflow} evaluate a fixed netlist for many inputs, so control flow does not diverge by construction.
+Instruction-set simulators on GPUs exist, with one thread per simulated core~\cite{pinto,raghav}, and recent hobby projects boot many small Linux machines
+on one GPU~\cite{linuxoncuda,gpuos}. We found no fault injection in them.
+
+\textbf{Divergence.} Dynamic warp formation~\cite{dwf} regroups threads in hardware. A wave does it in software, at checkpoints, because the golden run says where every latent machine is.
+
+\section{Limitations}
+\begin{itemize}\setlength\itemsep{0pt}
+\item One laptop, one GPU, one instruction set, small programs (at most \goldenMax{} million steps). On a laptop the CPU and the GPU share a power budget, and results on a desktop or server may differ.
+\item The gain is modest, and for programs with little latent work close to nothing. A faster CPU engine would reduce it.
+\item Faults are flips in architectural state. Caches, pipelines and multi-bit upsets are not modelled.
+\item The idle rule can end a run that would have finished later (one fault in 8,192 in a check on \texttt{sha256}).
+\item Latency: a wave needs one dispatch per interval, so small campaigns gain less than large ones.
+\end{itemize}
+
+\section{Conclusion}
+Runs of a fault-injection campaign are not divergent by nature. As long as a fault is latent the run is, for a GPU, almost another copy of
+the golden run, and thousands of them fit. Once a run strays it belongs on a CPU. Splitting by this property speeds up
+exact whole-system campaigns on commodity hardware, by an amount that the latent share of a program predicts.
+
+{\small\bibliographystyle{plain}\bibliography{refs}}
+\end{document}

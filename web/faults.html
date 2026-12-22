@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WarpBoot · fault lab</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header><h1>WarpBoot fault lab</h1><span id="status">checking WebGPU…</span><span id="stats"></span></header>
+  <main id="faults">
+    <p class="dim">Every square is a whole Linux computer running <code id="command"></code> on your GPU. Each one had a single
+    bit flipped, in a random register at a random moment. Most squares keep walking the path of the fault-free computer with
+    wrong data somewhere (<b>latent</b>), which is why a GPU can run them together. Click a square to see what its flip did.</p>
+    <p><button id="again">Flip new bits</button> <label class="dim">computers <select id="count"><option>256</option><option selected>1024</option><option>4096</option></select></label></p>
+    <div id="legend" role="list"></div>
+    <div id="lab"><div id="cells" aria-label="one square per computer"></div><pre id="detail">Click a square.</pre></div>
+  </main>
+  <script type="module" src="./faults.ts"></script>
+</body>
+</html>

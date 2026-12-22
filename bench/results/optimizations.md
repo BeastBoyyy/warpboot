@@ -60,3 +60,28 @@ Experiments that changed nothing or made it worse (not kept):
 Reading: one machine needs ~420 ns per step on this GPU (~800 GPU cycles), consistent with a branch-heavy
 interpreter loop on a single SIMT lane with no branch prediction and L1/L2 latency on every fetch. The GPU's
 strength is many machines at once (see the scaling study), not one fast hart.
+
+## Second core (2026-12-22): made for machines that run different code
+
+Everything above was measured with the core of release v1.0.0. The fault-injection campaigns (`docs/fault-study.md`) need
+machines that sit at different instructions, so the hot path was rewritten: all common instructions share one straight
+path with one place that touches memory, and each lane has a 16-entry TLB in workgroup memory. `gpu/core.wgsl` is this
+second core. It is faster on mixed code and slower when all machines run in step:
+
+| Bench (M steps/s, one round, variants alternated) | v1.0.0 core | second core | |
+|---|---|---|---|
+| `exp.ts` warpmark, 1 machine | 3.39-3.42 | 2.86 | -16% |
+| `exp.ts` warpmark, 1,024 machines, all in step | 2,827-2,834 | 2,109-2,114 | -25% |
+| `exp.ts` `WORKLOAD=phase`, 256 machines, no two at the same instruction | 158.5 | 267 | +69% |
+| `linux-boot-ab.ts`, one machine boots Linux, two runs each | 17.13-17.38 s | 18.79-18.99 s | 9% slower |
+
+(The 158.5 was measured earlier the same day, in the round where the second core without the first row below had 265.9.)
+
+Tried on the second core, `exp.ts` warpmark 1 / 1,024 machines and `phase` 256 machines, M steps/s:
+
+| # | Change | before | after | Kept? |
+|---|---|---|---|---|
+| 14 | Last fetch page (tag, base) in private registers in front of the TLB | 2.63 / 1,988 / 266 | 2.86 / 2,114 / 267 | yes |
+| 15 | Each instruction group behind its own branch, so machines in step skip the others | 2.86 / 2,109 / 267 | 2.86 / 2,111 / 247 | no |
+| 16 | No read before a whole-word store | 2.86 / 2,111 / 268 | 2.84 / 2,104 / 268 | no |
+| 17 | Last load and store pages in private registers too | 2.86 / 2,111 / 268 | 2.78 / 2,066 / 256 | no |

@@ -1,0 +1,12 @@
+2026-12-21T22:23:26.411Z quickstart commands: ["git clone https://github.com/BeastBoyyy/warpboot && cd warpboot","npm ci","npm run fetch-guest","npm run dev"]
+2026-12-21T22:23:26.411Z $ git clone https://github.com/BeastBoyyy/warpboot.git "%TEMP%\warpboot-qs-Afuzuy\warpboot"
+2026-12-21T22:23:30.908Z $ npm ci
+2026-12-21T22:23:35.669Z $ npm run fetch-guest
+2026-12-21T22:23:40.312Z $ npm run dev
+2026-12-21T22:24:27.471Z quickstart commands: ["git clone https://github.com/BeastBoyyy/warpboot && cd warpboot","npm ci","npm run fetch-guest","npm run dev"]
+2026-12-21T22:24:27.472Z $ git clone https://github.com/BeastBoyyy/warpboot.git "%TEMP%\warpboot-qs-D6x0yF\warpboot"
+2026-12-21T22:24:32.055Z $ npm ci
+2026-12-21T22:24:36.559Z $ npm run fetch-guest
+2026-12-21T22:24:39.642Z $ npm run dev
+2026-12-21T22:25:10.295Z shell prompt after 27 s (Edge 159.0.4402.72, default flags)
+2026-12-21T22:25:10.873Z quickstart OK: fresh clone boots Linux and runs uname -a

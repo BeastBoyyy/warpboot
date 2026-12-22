@@ -62,11 +62,14 @@ a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes toget
 | 22 | arXiv API | GPU accelerated fault injection full system simulation; fault injection campaign GPU SIMT instruction set simulator; GPU emulator operating system fault injection | 3, 0 and 0 results, none related. Five more queries failed (rate limit, timeouts), so arXiv was mainly searched through the web queries |
 | 23 | GitHub API | gpu fault injection emulator; riscv emulator cuda; riscv emulator webgpu; linux gpu emulator riscv; gpu fuzzing emulator riscv; fault injection riscv qemu | GPUOS (above); nothing with fault injection of machines on a GPU |
 | 24-27 | OpenAlex | GPU-accelerated fault injection campaign full system simulator; fault injection operating system emulator running on GPU many instances; SIMT parallel fault simulation of processor software soft errors; massively parallel instruction set simulation GPU fault injection | first 7 of 375, 1,343, 156 and 1,310 results read: faults injected *into* GPUs, or FPGA/QEMU campaigns; none runs the campaign's machines on a GPU |
+| 28-33 | Web search, extended mode, the same idea under other names | SIMD lanes sharing a golden instruction stream; GPU soft-error evaluation of processor software; instruction-level concurrent fault simulation; GPU RTL fault campaigns on RISC-V; GPU concurrent RTL fault simulation; fault campaigns on GPU-hosted virtual machines | concurrent fault simulation of circuits (Ulrich and Baker, 1974; commercial tools today), SimpliFI (ICCAD 2024), InjectV (gem5, arXiv 2606.12011), RTLflow, GEM (GPU RTL simulators, no faults). None runs a campaign's machines on a GPU |
 | - | Semantic Scholar API | 10 queries | all refused (HTTP 429). Not searched. Google Scholar was not searched either (no automated access) |
 
 | Known before us | Where |
 |---|---|
 | Stopping a faulty run when its state equals the golden run or another run | GangES (ISCA 2014), which itself credits earlier golden-state comparison; FAIL* (EDCC 2015) |
+| Faulty copies are nearly identical to the good one, so simulate them next to it and track where they differ | concurrent fault simulation of circuits: Ulrich and Baker (Computer, 1974). **The closest ancestor of our split**; theirs simulates differences in a netlist, ours runs whole machines and asks whether the program counter differs |
+| Checking processor RTL against checkpoints of the golden run | SimpliFI (ICCAD 2024) |
 | Def/use pruning of the fault space | Berrojo et al. (DATE 2002), Schirmeier et al. (DSN 2015), Pusz et al. (LCTES 2021) |
 | Starting from checkpoints near the fault; where to place them | GemFI (DSN 2014), Dietrich et al. (ICCAD 2023) |
 | Detecting endless loops to cut time-outs | ACTOR (SAFECOMP 2022) |

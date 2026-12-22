@@ -9,7 +9,7 @@ import { openPage } from '../tests/browser.ts';
 import { goldenHead, registerFaults, nativeCampaign, scout, gpuCampaign } from './faultlib.ts';
 import type { Fault } from '../gpu/campaign.ts';
 
-const name = process.argv[2] ?? 'sha256', k0 = Number(process.argv[3] ?? 60), counts = (process.argv[4] ?? '32,256,1024,4096,8192').split(',').map(Number);
+const name = process.argv[2] ?? 'sha256', k0 = Number(process.argv[3] ?? 60), counts = (process.argv[4] ?? '32,256,1024,4096,7680').split(',').map(Number);
 const h = goldenHead(name), end = (k0 + 10) * h.c, dir = 'bench/results/faults';
 const faults: Fault[] = registerFaults(100_000, h.c, 3).map(([s, r, m]) => [k0 * h.c + s, r, m]);
 const latentIds = await scout(name, faults, end), nat = nativeCampaign(name, faults, end);
@@ -22,7 +22,9 @@ const rows: { mode: string; n: number; ms: number; rate: number }[] = [];
 for (const n of counts) for (const [mode, list] of [['identical', Array.from({ length: n }, (): Fault => [k0 * h.c, 1, 0])], ['latent', latent], ['strayed', strayed], ['mixed', mixed]] as [string, Fault[]][]) {
   if (list.length < n) continue;
   const r = await gpuCampaign(page, name, list.slice(0, n), { capacity: n, limit: end, early: false });
-  const ms = r.slices.slice(1).map((s) => s.ms).sort((a, b) => a - b)[4];
+  // Only slices in which all n machines ran (when they do not fit in memory together the campaign splits them).
+  const full = r.slices.slice(1).filter((s) => s.active === n && s.steps === n * h.c), ms = full.map((s) => s.ms).sort((a, b) => a - b)[full.length >> 1];
+  if (full.length < 8) { console.log(mode, n, `skipped: only ${full.length} full slices of ${r.slices.length}`); continue; }
   rows.push({ mode, n, ms, rate: n * h.c / ms / 1e3 });
   console.log(mode, n, `${ms.toFixed(1)} ms`, `${(n * h.c / ms / 1e3).toFixed(0)} M steps/s`);
 }

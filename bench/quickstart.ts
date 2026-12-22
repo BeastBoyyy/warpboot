@@ -10,7 +10,9 @@ import { chromium } from '@playwright/test';
 
 const url = process.argv[2] ?? execSync('git remote get-url origin', { encoding: 'utf8' }).trim();
 const dir = join(mkdtempSync(join(tmpdir(), 'warpboot-qs-')), 'warpboot');
-const log = (l: string) => { console.log(l); appendFileSync('bench/results/quickstart.log', `${new Date().toISOString()} ${l}\n`); };
+const log = (line: string) => {
+  const l = line.replaceAll(tmpdir(), '%TEMP%'); // the log is published: no user name in it
+  console.log(l); appendFileSync('bench/results/quickstart.log', `${new Date().toISOString()} ${l}\n`); };
 const sh = (cmd: string, cwd = dir) => { log(`$ ${cmd}`); execSync(cmd, { cwd, stdio: 'inherit' }); };
 
 // The commands, as written in the README's quickstart block.

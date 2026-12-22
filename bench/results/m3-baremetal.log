@@ -1,0 +1,10 @@
+2026-12-21T18:43:26.569Z hello: instret=1130 gpu 0.13 MIPS (9 ms incl. readback, final budget 25000) ref 0.13 MIPS (9 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T18:43:28.869Z warpmark: instret=2870914 gpu 1.40 MIPS (2055 ms incl. readback, final budget 12250) ref 14.79 MIPS (194 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T18:57:27.748Z hello: instret=1130 gpu 0.07 MIPS (17 ms incl. readback, final budget 25000) ref 0.06 MIPS (18 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T18:57:30.005Z warpmark: instret=2870914 gpu 2.14 MIPS (1343 ms incl. readback, final budget 15312) ref 3.51 MIPS (819 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T19:02:36.590Z hello: instret=1130 gpu 0.07 MIPS (15 ms incl. readback, final budget 25000) ref 0.34 MIPS (3 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T19:02:38.116Z warpmark: instret=2870914 gpu 2.22 MIPS (1290 ms incl. readback, final budget 23925) ref 16.33 MIPS (176 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T19:48:21.479Z hello: instret=1130 gpu 0.11 MIPS (11 ms incl. readback, final budget 25000) ref 0.04 MIPS (27 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T19:48:23.132Z warpmark: instret=2870914 gpu 2.50 MIPS (1148 ms incl. readback, final budget 27343) ref 7.66 MIPS (375 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T22:14:07.045Z hello: instret=1130 gpu 0.10 MIPS (11 ms incl. readback, final budget 25000) ref 0.34 MIPS (3 ms) on RTX 4050 Laptop / i5-13450HX
+2026-12-21T22:14:08.405Z warpmark: instret=2870914 gpu 2.63 MIPS (1091 ms incl. readback, final budget 33768) ref 14.55 MIPS (197 ms) on RTX 4050 Laptop / i5-13450HX

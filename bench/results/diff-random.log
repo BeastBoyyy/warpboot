@@ -1,0 +1,81 @@
+2026-12-21T18:36:53.403Z random-diff machines=64 steps=1280000 chunks=4 seed0=1 mismatches=0 ms=1772
+
+2026-12-21T18:37:29.207Z random-diff machines=1024 steps=10240000 chunks=1 seed0=1 mismatches=1 ms=2592
+machine 230, chunk 0 (steps 0..10000)
+first divergence at step 125 of the chunk (machine 230)
+x22: ref 0xffffffff gpu 0xffffd1a3
+PC: ref 0x80000204 gpu 0x80000118
+MSTATUS: ref 0x00000080 gpu 0x00001800
+MEPC: ref 0x80000188 gpu 0x80000200
+MCAUSE: ref 0x00000002 gpu 0x00000005
+MTVAL: ref 0xc005e4f3 gpu 0x02004000
+INSTRET_LO: ref 0x0000007b gpu 0x0000007a
+last instructions (reference):
+  0x800001b0  0xf03f2a83  lw s5, -253(t5)  [priv 3]
+  0x800001b4  0x182ea12f  sc.w sp, sp, (t4)  [priv 3]
+  0x800001b8  0xd57f1b03  lh s6, -681(t5)  [priv 3]
+  0x800001bc  0x000005b7  lui a1, 0x0  [priv 3]
+  0x800001c0  0x80058593  addi a1, a1, -2048  [priv 3]
+  0x800001c4  0x2fa24313  xori t1, tp, 762  [priv 3]
+  0x800001c8  0x02000eb7  lui t4, 0x2000  [priv 3]
+  0x800001cc  0x00004e37  lui t3, 0x4  [priv 3]
+  0x800001d0  0x01ce8eb3  add t4, t4, t3  [priv 3]
+  0x800001d4  0x003ea223  sw gp, 4(t4)  [priv 3]
+  0x800001d8  0x01761c33  sll s8, a2, s7  [priv 3]
+  0x800001dc  0x0bca6113  ori sp, s4, 188  [priv 3]
+  0x800001e0  0x03888d33  mul s10, a7, s8  [priv 3]
+  0x800001e4  0xe84f1223  sh tp, -380(t5)  [priv 3]
+  0x800001e8  0x00c19c63  bne gp, a2, 0x80000200  [priv 3]
+  0x80000200  0x000eab03  lw s6, 0(t4)  [priv 3]
+2026-12-21T18:39:03.277Z random-diff machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=10313
+
+2026-12-21T18:46:31.036Z random-diff machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=13178
+
+2026-12-21T18:57:12.536Z random-diff cow=true machines=256 steps=10240000 chunks=4 seed0=1 mismatches=0 ms=4820
+
+2026-12-21T18:57:39.952Z random-diff cow=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=13948
+
+2026-12-21T19:15:53.214Z random-diff cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=11828
+
+2026-12-21T19:18:06.476Z random-diff cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12445
+
+2026-12-21T19:18:22.444Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12826
+
+2026-12-21T19:18:33.221Z random-diff cow=true paging=true machines=512 steps=51200000 chunks=10 seed0=1 mismatches=0 ms=8406
+
+2026-12-21T19:37:52.118Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12928
+
+2026-12-21T19:38:08.448Z random-diff cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=13122
+
+2026-12-21T19:38:19.176Z random-diff cow=true paging=true machines=512 steps=51200000 chunks=10 seed0=1 mismatches=0 ms=8316
+
+2026-12-21T19:42:37.057Z random-diff cow=false paging=false machines=128 steps=3840000 chunks=3 seed0=1 mismatches=0 ms=4721
+
+2026-12-21T19:48:53.284Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=23206
+
+2026-12-21T19:49:10.159Z random-diff cow=true paging=true machines=512 steps=51200000 chunks=10 seed0=1 mismatches=0 ms=12131
+
+2026-12-21T21:46:20.563Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=15246
+
+2026-12-21T21:46:39.741Z random-diff cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1025 mismatches=0 ms=14021
+
+2026-12-21T21:46:59.077Z random-diff cow=true paging=false machines=512 steps=102400000 chunks=20 seed0=2049 mismatches=0 ms=15841
+
+2026-12-21T21:47:16.495Z random-diff cow=true paging=true machines=512 steps=102400000 chunks=20 seed0=3073 mismatches=0 ms=14153
+
+2026-12-21T21:47:35.831Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=4097 mismatches=0 ms=15016
+
+2026-12-21T21:47:55.691Z random-diff cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=5121 mismatches=0 ms=14349
+
+2026-12-21T21:48:14.691Z random-diff cow=true paging=false machines=512 steps=102400000 chunks=20 seed0=6145 mismatches=0 ms=15298
+
+2026-12-21T21:48:32.266Z random-diff cow=true paging=true machines=512 steps=102400000 chunks=20 seed0=7169 mismatches=0 ms=14321
+
+2026-12-21T22:13:54.096Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=14819
+
+2026-12-22T05:03:15.447Z random-diff cow=false paging=false machines=1024 steps=30720000 chunks=3 seed0=1 mismatches=0 ms=9058
+
+2026-12-22T05:03:26.172Z random-diff cow=false paging=true machines=1024 steps=30720000 chunks=3 seed0=1 mismatches=0 ms=7450
+
+2026-12-22T05:03:36.664Z random-diff cow=true paging=true machines=1024 steps=30720000 chunks=3 seed0=1 mismatches=0 ms=7209
+
