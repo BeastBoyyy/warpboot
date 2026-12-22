@@ -6,11 +6,6 @@ import type { Page } from '@playwright/test';
 import type { Fault, Outcome, Slice, CampaignOptions } from '../gpu/campaign.ts';
 import { NATIVE } from './workloads.ts';
 
-/** Keeps Windows from slowing down this process and the browser while no window of theirs is visible. */
-export function fullSpeed(): void {
-  if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'bench/full-speed.ps1', 'chrome-headless-shell', 'node'], { stdio: 'ignore' });
-}
-
 export function rng(seed: number): () => number { // mulberry32, 0 <= x < 1
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }

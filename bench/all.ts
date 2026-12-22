@@ -28,6 +28,7 @@ step('node --test tests/m4-linux.test.ts');
 step('node bench/mips.ts clean 1,64,256,1024');
 step('node bench/scaling.ts');
 step('node bench/compile.ts');
+step('node bench/linux-boot-ab.ts base');
 step('node bench/linux-wall.ts clones 64,256,1024,4096');
 step('node bench/linux-wall.ts boot 64,256,320');
 step('node bench/browser-matrix.ts');

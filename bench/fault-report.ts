@@ -123,12 +123,11 @@ const page = (w: number, h: number, body: string) => `<svg xmlns="http://www.w3.
   const curve = Array.from({ length: 101 }, (_, i) => i / 100).filter((f) => 1 / (1 - f) <= ymax).map((f) => `${X(f).toFixed(1)},${Y(1 / (1 - f)).toFixed(1)}`);
   b += `<polyline points="${curve.join(' ')}" fill="none" stroke="${INK2}" stroke-width="1.5" stroke-dasharray="5 4"/>` + text(X(0.5) - 8, Y(2) - 10, 'limit 1/(1 - share)', `text-anchor="end" style="fill:${INK2}"`);
   b += `<circle cx="${L + 8}" cy="16" r="5" fill="#257de0"/>` + text(L + 18, 20, 'register faults') + `<circle cx="${L + 128}" cy="16" r="5" fill="#f47230"/>` + text(L + 138, 20, 'memory faults');
-  const used: [number, number][] = [];
   for (const s of [...speed].sort((p, q) => q.x - p.x)) {
     const x = X(s.share), y = Y(s.x);
     b += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${s.kind === 'reg' ? '#257de0' : '#f47230'}" stroke="#ffffff" stroke-width="2"/>`;
-    let ly = y + 4; while (used.some(([ux, uy]) => Math.abs(ux - x) < 62 && Math.abs(uy - ly) < 11)) ly += 3;
-    used.push([x, ly]); b += text(x + 9, ly, s.name, 'font-size="11"');
+    // Names only where there is room; the table has them all.
+    if (speed.every((o) => o === s || Math.hypot(X(o.share) - x, Y(o.x) - y) > 22)) b += text(x + 10, y + 4, s.name, 'font-size="11"');
   }
   writeFileSync('docs/media/fault-speedup.svg', page(W, H, b));
 }

@@ -6,7 +6,7 @@
 // all hit in the same slice. Median of the 9 slices after it.  node bench/coherence.ts [workload=sha256] [slice=60] [counts]
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { openPage } from '../tests/browser.ts';
-import { goldenHead, registerFaults, nativeCampaign, scout, gpuCampaign, fullSpeed } from './faultlib.ts';
+import { goldenHead, registerFaults, nativeCampaign, scout, gpuCampaign } from './faultlib.ts';
 import type { Fault } from '../gpu/campaign.ts';
 
 const name = process.argv[2] ?? 'sha256', k0 = Number(process.argv[3] ?? 60), counts = (process.argv[4] ?? '32,256,1024,4096,7680').split(',').map(Number);
@@ -18,7 +18,6 @@ const running = (i: number) => nat.outcomes[i].cls === 3;
 const latent = faults.filter((_, i) => running(i) && latentIds.has(i)), strayed = faults.filter((_, i) => running(i) && !latentIds.has(i)), mixed = faults.filter((_, i) => running(i));
 console.log(`${name}: ${latent.length} latent and ${strayed.length} strayed faults still running after 10 slices`);
 const { browser, page } = await openPage({ quiet: true });
-fullSpeed();
 const rows: { mode: string; n: number; ms: number; rate: number }[] = [];
 for (const n of counts) for (const [mode, list] of [['identical', Array.from({ length: n }, (): Fault => [k0 * h.c, 1, 0])], ['latent', latent], ['strayed', strayed], ['mixed', mixed]] as [string, Fault[]][]) {
   if (list.length < n) continue;

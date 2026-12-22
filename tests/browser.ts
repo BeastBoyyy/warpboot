@@ -3,6 +3,8 @@
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = new URL('../', import.meta.url);
 export const ORIGIN = 'http://warpboot.localhost';
@@ -14,6 +16,11 @@ const PLATFORM_ARGS = process.env.WARPBOOT_SWIFTSHADER === '1'
 export const GPU_ARGS = ['--enable-unsafe-webgpu', ...PLATFORM_ARGS, '--disable-gpu-watchdog', ...(process.env.GPU_EXTRA_ARGS?.split(' ').filter(Boolean) ?? [])];
 
 const MIME: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm' };
+
+/** Keeps Windows from slowing down this process and the browser while no window of theirs is visible. */
+function fullSpeed(): void {
+  if (process.platform === 'win32') spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('bench/full-speed.ps1', ROOT)), 'chrome-headless-shell', 'node'], { stdio: 'ignore' });
+}
 
 export async function openPage(opts: { channel?: string; quiet?: boolean } = {}): Promise<{ browser: Browser; page: Page }> {
   const browser = await chromium.launch({ headless: true, channel: opts.channel, args: GPU_ARGS });
@@ -35,6 +42,7 @@ export async function openPage(opts: { channel?: string; quiet?: boolean } = {})
     }
   });
   await page.goto(`${ORIGIN}/`);
+  fullSpeed();
   return { browser, page };
 }
 
@@ -47,6 +55,7 @@ export async function openApp(query = '', opts: { channel?: string; args?: strin
   const browser = await chromium.launch({ headless: true, channel: opts.channel, args: opts.args ?? GPU_ARGS });
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.log('[page error]', e.message));
+  fullSpeed();
   await page.goto(url + query);
   return { browser, page, close: async () => { await browser.close(); await server.close(); } };
 }
