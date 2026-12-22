@@ -1,6 +1,6 @@
 # Benchmarks rerun from a clean build
 
-2026-12-22T08:14:10.596Z, commit a9b1843, Windows 11,
+2026-12-22T08:14:10.596Z, commit "Two GPU cores" (the one before v1.1.0), Windows 11,
 RTX 4050 Laptop GPU (driver 621.14), Node v24.14.1. Total 10 min.
 
 node_modules, dist, build/riscv-tests and the bare-metal ELFs were deleted first. Results are in the files each
