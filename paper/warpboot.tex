@@ -178,8 +178,8 @@ program counter does. We do not simulate differences: every machine executes in 
 
 \textbf{Simulation on GPUs.} Fault campaigns on \emph{circuits} have run on GPUs since at least 2008~\cite{gulati}: gate-level fault simulation~\cite{smalldelay}, also with CPU help and compact memory~\cite{chao}, and
 faults injected into RTL that is compiled to GPU code~\cite{fastgp}. RTLflow~\cite{rtlflow} simulates RTL for many stimuli. The closest to our split is Hu et al.~\cite{hu}: they
-name the different simulation paths of different faults as a cause of low GPU efficiency, group faults by circuit structure against it, and balance the load between CPU and GPU.
-Their groups follow the structure of the circuit. Ours follow the program counter of a running computer, compared with the golden run while it executes.
+name the different simulation paths of different faults as a cause of low GPU efficiency, group faults by circuit structure against it, balance the load between CPU and GPU, and simulate again on the CPU the faults that touch too many gates for the GPU's queues.
+Their criteria are circuit structure and memory. Ours is the program counter of a running computer, compared with the golden run while it executes.
 Instruction-set simulators on GPUs exist, with one thread per simulated core~\cite{pinto,raghav}, and recent hobby projects boot many small Linux machines
 on one GPU~\cite{linuxoncuda,gpuos}. We found no fault injection in them. A fuzzer from 2020~\cite{trailofbits} runs thousands of copies of a program, translated to GPU code, with copy-on-write memory.
 

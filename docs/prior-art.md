@@ -68,7 +68,9 @@ a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes toget
 | 47-54 | Semantic Scholar, web page | GPU accelerated fault injection instruction set simulator; fault injection campaign full system simulation on GPU; GPU parallel virtual machines soft error operating system emulator; fault simulation GPU path divergence; GPU accelerated RTL fault simulation processor RISC-V; thousands of emulators on GPU fuzzing embedded firmware; GPU fuzzing emulator; the title of Hu et al. | 67, 25, 9, 61, 138, 0 and 804 results; the first 10 of each read (title and summary), and the 8 citations and 10 of the 35 references of Hu et al. New to us: Chao et al. (TODAES 2025), Gulati and Khatri (DAC 2008). None runs whole computers of a campaign on a GPU |
 | 55-57 | Semantic Scholar, API with exact phrases | "fault injection" AND GPU AND (full system / whole system / operating system); ... AND (simulator / emulator) AND (accelerated / parallel) AND processor; "fault injection" AND (SIMT / SIMD / CUDA) AND (simulator / emulator / instruction set) | 3, 5 and 7 results, all read: none related. Nine more queries were refused (HTTP 429) |
 | 58 | Trail of Bits blog, opened directly | - | "Let's build a high-performance fuzzer with GPUs" (2020), below |
-| - | Google Scholar, DBLP | tried with two browsers and a script | **not searched**: both refuse automated access, and we did not try to get around that |
+| 59-62 | Google Scholar, opened by hand and read from the screen (2026-12-22) | "fault injection" "full system" simulator "on a GPU"; "fault injection" "instruction set simulator" GPU SIMT accelerated; "soft error" emulator "thousands of" "virtual machines" "on the GPU" lockstep; the title of Hu et al. | 16, 4, 1 and 1 results. **Only the first 5 of the 16 were read**, and the 11 works that cite Hu et al. were not listed; all others were read (title and excerpt). Faults in GPUs, reliability of processors, checkpointing of GPU programs: none runs whole computers of a campaign on a GPU |
+| 63 | Web search for the full text of Hu et al. | the title | the author's copy, below. Also RIROS (arXiv 2508.16376) and US patent 12,650,908 (parallel fault injection): both about circuit designs; abstracts read, no GPU in either |
+| - | DBLP | tried with a browser and a script | **not searched**: it refuses automated access, and we did not try to get around that |
 
 | Known before us | Where |
 |---|---|
@@ -81,7 +83,7 @@ a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes toget
 | Fault injection into a running Linux kernel | Gu et al. (DSN 2003, 2004); QEMU-based tools (survey: Bekele et al., IEEE Access 2023) |
 | Fault simulation of *circuits* on GPUs, thousands of stimuli in parallel | Gulati and Khatri (DAC 2008), Schneider et al. (TCAD 2017), RTLflow (ICPP 2022, no faults) |
 | Fault injection into RTL compiled to GPU code, with attention to branch divergence | FAST-GP: Bombieri et al. (DATE 2012) |
-| That different faults take different simulation paths and so waste a GPU, grouping faults against that, and balancing the load between CPU and GPU | Hu et al. (TCAD 2023), for gate-level circuits. **The closest work to our split.** They group faults by circuit structure; we compare the program counter of a running computer with the golden run |
+| That different faults take different simulation paths and so waste a GPU, grouping faults against that, and balancing the load between CPU and GPU | Hu et al. (TCAD 2023), for gate-level circuits. **The closest work to our split.** They group faults by circuit structure, and faults that touch too many gates for the GPU's fixed-length queue are simulated again on the CPU. So **sending the faults that do not suit the GPU to the CPU is theirs too**; their criterion is memory, ours is whether the program counter of a running computer still equals the golden run's |
 | Fitting more faulty circuits into GPU memory, in a CPU + GPU framework | Chao et al. (TODAES 2025), for gate-level circuits |
 | Thousands of isolated copies of one *program* on a GPU, with a software MMU and copy-on-write memory | Trail of Bits (R. Eberhardt, 2020): a fuzzer that translates ARM binaries to GPU code. No operating system, no faults |
 | An instruction-set simulator on a GPU, one thread per simulated core | Pinto et al. (CCGrid 2011), Raghav et al. (GPGPU-5 2012), SIMTSim (TACO 2026), and the Linux emulators above |
@@ -89,12 +91,12 @@ a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes toget
 
 What we did not find in any of these: a campaign whose faulty *whole machines* run on a GPU; a measurement of how far
 latent and strayed runs of software keep SIMT lanes together; or a campaign split between CPU and GPU by that property. Using CPU and GPU together for fault simulation, and grouping
-faults against divergence, is *not* new as such: Hu et al. do both for circuits. Nor is copy-on-write memory
+faults against divergence, and leaving the faults that do not suit the GPU to the CPU, is *not* new as such: Hu et al. do all three for circuits. Nor is copy-on-write memory
 for many program instances on a GPU (Trail of Bits, 2020); what we add is memory kept relative to a golden run that moves on, with pages given back when they are equal again. The
 wording in the README and the paper is "we did not find", with the gaps above stated.
 
 Every reference in `paper/refs.bib` that has a DOI was checked against Crossref (title, authors, venue, year). GangES was
-read; the others (FAST-GP, Hu et al. and Chao et al. too) were read as abstracts, summaries or search excerpts only, a few by title.
+read; of Hu et al. the passages on divergence, grouping and the division between CPU and GPU; the others (FAST-GP and Chao et al. too) were read as abstracts, summaries or search excerpts only, a few by title.
 
 ## Paper or technical report?
 
@@ -106,6 +108,6 @@ measurement and a method we did not find elsewhere, both backed by our own data:
 2. a campaign engine that splits the runs between CPU and GPU by that property, and the bound `1/(1 - latent share)` on its gain.
 
 What speaks against overrating it: the speedup is modest (1.2x for register flips, 2.8x for memory flips, against our own CPU interpreter), measured on one laptop; every other
-ingredient (early stops, pruning, checkpoints, the observation that faulty copies are nearly identical) is known and cited; CPU + GPU fault simulation that groups faults against divergence exists for circuits; and Google Scholar and DBLP
-could not be searched. The paper is a preprint that nobody has reviewed. For a conference it would need more GPUs, longer programs, a faster CPU baseline
-(binary translation) and a search of Google Scholar by hand.
+ingredient (early stops, pruning, checkpoints, the observation that faulty copies are nearly identical) is known and cited; CPU + GPU fault simulation that groups faults against divergence and hands unsuitable faults to the CPU exists for circuits; and Google Scholar
+was searched with four queries only, DBLP not at all. The paper is a preprint that nobody has reviewed. For a conference it would need more GPUs, longer programs, a faster CPU baseline
+(binary translation) and a longer search of Google Scholar by hand.

@@ -310,9 +310,10 @@ queries and dates, is in [docs/prior-art.md](docs/prior-art.md).
 - We did not find another CPU emulator in WebGPU/WGSL compute shaders (search of 2026-12-21).
 - Fault injection: early stops, pruning and checkpoints are known techniques (GangES, Relyzer, FAIL*, and others), and that a
   faulty copy is nearly identical to the good one has been used for circuits since Ulrich and Baker (1974). Fault
-  campaigns on circuits run on GPUs too, and Hu et al. (2023) use CPU and GPU together and group faults against divergence. We did not find
-  a campaign whose faulty *computers* run on a GPU (57 searches on 2026-12-21 and 22; Google Scholar and DBLP refuse
-  automated searches and were not searched).
+  campaigns on circuits run on GPUs too, and Hu et al. (2023) use CPU and GPU together, group faults against divergence and
+  leave the faults that do not suit the GPU to the CPU. We did not find
+  a campaign whose faulty *computers* run on a GPU (62 searches on 2026-12-21 and 22, four of them in Google
+  Scholar; DBLP was not searched; [log](docs/prior-art.md)).
 - **Trail of Bits** (2020) ran thousands of isolated copies of a program on one GPU for fuzzing, with a software MMU and copy-on-write memory.
 
 Third-party components and their licences: [THIRD_PARTY.md](THIRD_PARTY.md). Tests use
