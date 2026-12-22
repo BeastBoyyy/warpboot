@@ -5,6 +5,7 @@
 //   record <machine.bin> <golden.bin> <C> <maxsteps>  golden run with a checkpoint every C steps (also read by the GPU)
 //   campaign <golden.bin> <faults.bin> <out.bin> <limit> <threads> [noearly]   fault-injection campaign
 //   serve    <golden.bin> <faults.bin> <out.bin> <limit> <threads>             the CPU half of a CPU + GPU campaign
+//   prune    <golden.bin> <faults.bin> <out.bin>      exact def/use pruning: when is each flipped bit first read?
 // Files are little-endian u32 words. machines.bin: "WBM1", count, ramWords, then per machine: state, IO, RAM.
 mod machine;
 use machine::*;
@@ -16,12 +17,12 @@ fn wr(p: &str, w: &[u32]) { std::fs::write(p, w.iter().flat_map(|x| x.to_le_byte
 fn fnv(w: &[u32]) -> u32 { w.iter().fold(0x811c_9dc5u32, |h, x| (h ^ x).wrapping_mul(0x0100_0193)) }
 fn ram_hash(r: &[u32]) -> u32 { fnv(&r.chunks(4096).map(fnv).collect::<Vec<_>>()) }
 
-fn machines(p: &str) -> Vec<Machine> {
+fn machines(p: &str) -> Vec<Machine<false>> {
     let w = rd(p);
     assert_eq!(w[0], 0x314d_4257, "not a machines file");
     let (n, words) = (w[1] as usize, w[2] as usize);
     let sz = WORDS + IO_WORDS + words;
-    (0..n).map(|i| { let b = &w[3 + i * sz..]; Machine::new(b[..WORDS].try_into().unwrap(), b[WORDS..WORDS + IO_WORDS].to_vec(), b[WORDS + IO_WORDS..sz].to_vec()) }).collect()
+    (0..n).map(|i| { let b = &w[3 + i * sz..]; Machine::<false>::new(b[..WORDS].try_into().unwrap(), b[WORDS..WORDS + IO_WORDS].to_vec(), b[WORDS + IO_WORDS..sz].to_vec()) }).collect()
 }
 
 const PW: usize = 1024;
@@ -218,6 +219,54 @@ fn serve(a: &[String]) {
     println!("done steps={}", c.steps.load(Relaxed));
 }
 
+/// Exact def/use pruning (a known technique): replays the golden run once and finds, for every fault, the first step that
+/// may read the flipped bits. Flips overwritten before that vanish, flips never read again are masked, and the others
+/// act exactly as if they happened at that step. Output: two words per fault: 0 overwritten / 1 never read / 2 read, step.
+fn prune(a: &[String]) {
+    let (c, f) = (Campaign::new(&a[0], &a[1], "0", true), rd(&a[1]));
+    let g = &c.g;
+    let t0 = Instant::now();
+    // Page tables are read by the MMU on every access: flips there count as read at once.
+    let mut tables = vec![false; g.pages];
+    let mut m = Machine::<false>::new(g.states[0], g.io.clone(), g.base.clone());
+    let begin = |m: &mut [u32], s: &[u32; WORDS]| { m[TX_HEAD] = s[TXH]; m[RX_TAIL] = s[RXT]; };
+    begin(&mut m.io, &g.states[0]);
+    for _ in 0..g.states.len() { let mut left = g.c; while left > 0 { let n = m.run(left.min(1000)); for &p in m.table_pages() { tables[p as usize] = true; } if n == 0 { break; } left -= n; } }
+    let mut order: Vec<usize> = (0..f.len() / 3).collect();
+    order.sort_by_key(|&i| f[i * 3]);
+    let mut out = vec![1u32; f.len() / 3 * 2];
+    let mut regs: Vec<Vec<usize>> = vec![vec![]; 32];
+    let mut words: std::collections::HashMap<u32, Vec<usize>> = Default::default();
+    let mut m = Machine::<true>::new(g.states[0], g.io.clone(), g.base.clone());
+    begin(&mut m.io, &g.states[0]);
+    let mut next = 0;
+    let mut set = |ids: &mut Vec<usize>, how: u32, step: u32| for i in ids.drain(..) { out[i * 2] = how; out[i * 2 + 1] = step; };
+    for step in 0..g.total {
+        while next < order.len() && f[order[next] * 3] == step {
+            let i = order[next]; next += 1;
+            let t = f[i * 3 + 1];
+            if t == 32 || (t >= 64 && tables[(t - 64) as usize / PW]) { set(&mut vec![i], 2, step); }
+            else if t < 32 { regs[t as usize].push(i); }
+            else { let w = t - 64; m.watch[(w >> 6) as usize] |= 1 << (w & 63); words.entry(w).or_default().push(i); }
+        }
+        m.inst = None;
+        let before = m.s[INSTRET];
+        m.run(1);
+        if let Some(x) = m.inst {
+            let (op, rs1, rs2, rd) = (x & 0x7f, (x >> 15 & 31) as usize, (x >> 20 & 31) as usize, (x >> 7 & 31) as usize);
+            if matches!(op, 0x33 | 0x13 | 0x03 | 0x67 | 0x23 | 0x63 | 0x2f) || (op == 0x73 && x >> 14 & 1 == 0) { set(&mut regs[rs1], 2, step); }
+            if matches!(op, 0x33 | 0x23 | 0x63 | 0x2f) { set(&mut regs[rs2], 2, step); }
+            if x == 0x73 { for r in [10, 11, 16, 17] { set(&mut regs[r], 2, step); } }   // SBI call
+            if m.s[INSTRET] != before && (matches!(op, 0x33 | 0x13 | 0x03 | 0x67 | 0x6f | 0x37 | 0x17 | 0x2f) || (op == 0x73 && x >> 12 & 7 != 0)) { set(&mut regs[rd], 0, step); }
+        }
+        for (w, over) in std::mem::take(&mut m.touched) {
+            if let Some(mut ids) = words.remove(&w) { set(&mut ids, if over { 0 } else { 2 }, step); m.watch[(w >> 6) as usize] &= !(1 << (w & 63)); }
+        }
+    }
+    wr(&a[2], &out);
+    println!("prune seconds={:.2}", t0.elapsed().as_secs_f64());
+}
+
 /// Boot to the shell prompt, drain the console, type a line: the start state of a workload's golden run.
 fn prep(a: &[String]) {
     let mut m = machines(&a[0]).remove(0);
@@ -258,6 +307,7 @@ fn main() {
         "record" => record(&a[1..]),
         "campaign" => campaign(&a[1..]),
         "serve" => serve(&a[1..]),
+        "prune" => prune(&a[1..]),
         c => panic!("unknown command {c}"),
     }
 }

@@ -35,7 +35,8 @@ const TLBN: usize = 256;
 #[derive(Clone, Copy)]
 struct T { tag: u32, off: u32 }
 
-pub struct Machine {
+/// `W`: record every access to a watched RAM word and the instruction word of each step (prune in main.rs).
+pub struct Machine<const W: bool = false> {
     pub s: [u32; WORDS],
     pub ram: Vec<u32>,
     pub io: Vec<u32>,
@@ -49,13 +50,14 @@ pub struct Machine {
     tlb: [[T; TLBN]; 3],
     ctx_f: u32, ctx_d: u32,      // translation context in the TLB tag: 8 = bare, else priv | SUM << 1 | MXR << 2
     is_pt: Vec<bool>, pt_list: Vec<u32>,
+    pub watch: Vec<u64>, pub touched: Vec<(u32, bool)>, pub inst: Option<u32>, // W only: bit per RAM word; (word, overwritten)
 }
 
-impl Machine {
+impl<const W: bool> Machine<W> {
     pub fn new(s: [u32; WORDS], io: Vec<u32>, ram: Vec<u32>) -> Self {
         let pages = ram.len() / 1024;
         let mut m = Machine { ram_size: (ram.len() * 4) as u32, s, ram, io, campaign: false, ll_n: 0, ll_a: 0, ll_b: 0, ll_dirty: true, dirty: vec![false; pages], cyc: 0, cmp: 0, ins: 0, exc: NOEXC, tval: 0, stall: false, att: false,
-            tlb: [[T { tag: 0, off: 0 }; TLBN]; 3], ctx_f: 0, ctx_d: 0, is_pt: vec![false; pages], pt_list: vec![] };
+            tlb: [[T { tag: 0, off: 0 }; TLBN]; 3], ctx_f: 0, ctx_d: 0, is_pt: vec![false; pages], pt_list: vec![], watch: if W { vec![0; pages * 16] } else { vec![] }, touched: vec![], inst: None };
         m.flush();
         m
     }
@@ -188,6 +190,10 @@ impl Machine {
         if level == 1 { (l >> 10) << 22 | (va & 0x3f_ffff) } else { l << 12 | (va & 0xfff) }
     }
     #[inline(always)]
+    fn touch(&mut self, o: u32, overwrite: bool) { if W { let w = o >> 2; if self.watch[(w >> 6) as usize] >> (w & 63) & 1 != 0 { self.touched.push((w, overwrite)); } } }
+    /// Pages that page-table entries were read from so far.
+    pub fn table_pages(&self) -> &[u32] { &self.pt_list }
+    #[inline(always)]
     fn rw(&self, o: u32) -> u32 {
         debug_assert!(o < self.ram_size);
         // SAFETY: `o` comes from xlate(), which returns only offsets below ram_size (checked in xlate_slow before a
@@ -225,7 +231,7 @@ impl Machine {
             return v;
         }
         match self.xlate(va, LOAD) {
-            Ok(o) => { let w = self.rw(o); match size { 4 => w, 2 => w >> ((o & 3) * 8) & 0xffff, _ => w >> ((o & 3) * 8) & 0xff } }
+            Ok(o) => { self.touch(o, false); let w = self.rw(o); match size { 4 => w, 2 => w >> ((o & 3) * 8) & 0xffff, _ => w >> ((o & 3) * 8) & 0xff } }
             Err(pa) => { if self.exc != NOEXC { return 0; } match self.mmio_read(pa) { Some(v) => v, None => { self.raise(5, va); 0 } } }
         }
     }
@@ -237,6 +243,7 @@ impl Machine {
         match self.xlate(va, STORE) {
             Ok(o) => {
                 self.ll_dirty = true;
+                self.touch(o, size == 4);
                 let w = if size == 4 { v } else {
                     let sh = (o & 3) * 8; let m = (if size == 1 { 0xff } else { 0xffff }) << sh;
                     (self.rw(o) & !m) | (v << sh & m)
@@ -447,9 +454,10 @@ impl Machine {
         let pc = self.s[PC];
         self.exc = NOEXC;
         let inst = match self.xlate(pc, FETCH) {
-            Ok(o) => self.rw(o),
+            Ok(o) => { self.touch(o, false); self.rw(o) }
             Err(_) => { self.raise(1, pc); self.trap(self.exc, self.tval); self.cyc = self.cyc.wrapping_add(1); return true; }
         };
+        if W { self.inst = Some(inst); }
         let rd = (inst >> 7 & 31) as usize; let f3 = inst >> 12 & 7; let rs1 = (inst >> 15 & 31) as usize; let rs2 = (inst >> 20 & 31) as usize;
         let (a, b) = (self.s[rs1], self.s[rs2]);
         let mut npc = pc.wrapping_add(4);
@@ -563,7 +571,7 @@ impl Machine {
             if rs2 != 0 { self.raise(2, inst); return 0; }
             if a & 3 != 0 { self.raise(4, a); return 0; }
             return match self.xlate(a, LOAD) {
-                Ok(o) => { self.s[RES_ADDR] = o + M_RAM; self.s[RES_VALID] = 1; self.ram[(o >> 2) as usize] }
+                Ok(o) => { self.touch(o, false); self.s[RES_ADDR] = o + M_RAM; self.s[RES_VALID] = 1; self.ram[(o >> 2) as usize] }
                 Err(_) => { self.raise(5, a); 0 }
             };
         }
@@ -571,6 +579,7 @@ impl Machine {
         if a & 3 != 0 { self.raise(6, a); return 0; }
         let o = match self.xlate(a, STORE) { Ok(o) => o, Err(_) => { self.raise(7, a); return 0; } };
         let i = (o >> 2) as usize;
+        self.touch(o, false);
         let m = self.ram[i];
         if f5 == 3 {
             let ok = self.s[RES_VALID] == 1 && self.s[RES_ADDR] == o + M_RAM;

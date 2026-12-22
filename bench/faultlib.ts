@@ -20,6 +20,21 @@ export function registerFaults(n: number, total: number, seed: number): Fault[] 
 }
 
 export interface NativeOutcome extends Outcome { priv: number; pc: number }
+/** `n` single bit flips, uniform over steps and over all of the machine's RAM. */
+export function memoryFaults(n: number, h: { total: number; pages: number }, seed: number): Fault[] {
+  const r = rng(seed);
+  return Array.from({ length: n }, () => [Math.floor(r() * h.total), 64 + Math.floor(r() * h.pages * 1024), (1 << Math.floor(r() * 32)) >>> 0]);
+}
+/** Exact def/use pruning. `run`: the faults whose bits are read, moved to the step of that read; `from`: their index. */
+export function prune(name: string, faults: Fault[]): { overwritten: number; unread: number; run: Fault[]; from: number[]; how: Uint32Array; seconds: number } {
+  const f = `build/native/${name}.p.faults`, out = `build/native/${name}.p.out`;
+  writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
+  const line = execFileSync(NATIVE, ['prune', `build/native/${name}.gold`, f, out], { encoding: 'utf8' });
+  const how = new Uint32Array(new Uint8Array(readFileSync(out)).buffer), run: Fault[] = [], from: number[] = [];
+  let overwritten = 0, unread = 0;
+  faults.forEach((x, i) => { if (how[i * 2] === 2) { run.push([how[i * 2 + 1], x[1], x[2]]); from.push(i); } else if (how[i * 2] === 1) unread++; else overwritten++; });
+  return { overwritten, unread, run, from, how, seconds: Number(/seconds=([\d.]+)/.exec(line)![1]) };
+}
 function readOutcomes(file: string, withId = false): NativeOutcome[] {
   const b = readFileSync(file), w = new Uint32Array(b.buffer, b.byteOffset, b.length / 4), outcomes: NativeOutcome[] = [];
   for (let o = 0, n = 0; o < w.length; n++) {
