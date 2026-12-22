@@ -30,7 +30,7 @@ button:hover, .btn:hover { border-color: #58a6ff; }
 #cells { display: grid; grid-template-columns: repeat(auto-fill, 13px); gap: 2px; flex: 1 1 480px; max-width: 720px; }
 #cells i, #legend i { display: inline-block; box-sizing: border-box; width: 13px; height: 13px; border-radius: 3px; font: 700 10px/13px ui-monospace, Consolas, monospace; text-align: center; color: #0b0d10; }
 #cells i { cursor: pointer; }
-#legend i { vertical-align: -2px; }
+#legend i { vertical-align: -2px; margin-right: .4rem; }
 #faults .waiting { border: 1px solid #30363d; }
 #faults .latent { background: #338ced; }
 #faults .strayed { background: #00a888; }

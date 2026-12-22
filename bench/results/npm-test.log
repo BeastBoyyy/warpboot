@@ -1,137 +1,137 @@
-(node:21868) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(node:22312) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 gpu: 1180 faults, outcomes by class {"0":467,"1":238,"2":221,"3":15,"5":230,"6":9}
-✔ campaign gpu = native (32329.5705ms)
+✔ campaign gpu = native (32374.0775ms)
 cpu+gpu: 1180 faults, outcomes by class {"0":467,"1":238,"2":221,"3":15,"5":230,"6":9}
 3568 overwritten, 1 never read, 4431 simulated
-✔ campaign cpu+gpu = native (11844.5038ms)
-✔ pruned campaign = full campaign (11321.7712ms)
+✔ campaign cpu+gpu = native (8261.9042ms)
+✔ pruned campaign = full campaign (7054.0041ms)
 {"waiting":0,"latent":0,"strayed":0,"vanished":151,"masked":27,"sdc":29,"crash":23,"kernel":21,"hang":5}
-✔ fault lab runs a campaign in the page (91667.3503ms)
-(node:27740) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+✔ fault lab runs a campaign in the page (61769.9598ms)
+(node:7896) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 [page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
 [page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
 adapter {"vendor":"nvidia","architecture":"lovelace","device":"","description":"","fallback":false,"maxStorageBufferBindingSize":2147483644,"maxBufferSize":2147483648,"userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"}
-✔ GPU no-op kernel runs headless (1288.91ms)
-✔ ref rv32mi-p-breakpoint.elf (3.8859ms)
-✔ ref rv32mi-p-csr.elf (1.0294ms)
-✔ ref rv32mi-p-illegal.elf (1.2836ms)
-✔ ref rv32mi-p-instret_overflow.elf (0.6096ms)
-✔ ref rv32mi-p-lh-misaligned.elf (0.5871ms)
-✔ ref rv32mi-p-lw-misaligned.elf (0.4467ms)
-✔ ref rv32mi-p-ma_addr.elf (0.4542ms)
-✔ ref rv32mi-p-ma_fetch.elf (0.5345ms)
-✔ ref rv32mi-p-mcsr.elf (0.6027ms)
-✔ ref rv32mi-p-pmpaddr.elf (0.5609ms)
-✔ ref rv32mi-p-sbreak.elf (0.3662ms)
-✔ ref rv32mi-p-scall.elf (0.3895ms)
-✔ ref rv32mi-p-sh-misaligned.elf (0.4041ms)
-✔ ref rv32mi-p-shamt.elf (0.399ms)
-✔ ref rv32mi-p-sw-misaligned.elf (0.4487ms)
-✔ ref rv32mi-p-zicntr.elf (0.5719ms)
-✔ ref rv32si-p-csr.elf (0.5712ms)
-✔ ref rv32si-p-dirty.elf (0.6148ms)
-✔ ref rv32si-p-ma_fetch.elf (1.4065ms)
-✔ ref rv32si-p-sbreak.elf (0.3117ms)
-✔ ref rv32si-p-scall.elf (0.2842ms)
-✔ ref rv32si-p-wfi.elf (0.336ms)
-✔ ref rv32ua-p-amoadd_w.elf (0.5777ms)
-✔ ref rv32ua-p-amoand_w.elf (0.3394ms)
-✔ ref rv32ua-p-amomax_w.elf (0.2906ms)
-✔ ref rv32ua-p-amomaxu_w.elf (0.2699ms)
-✔ ref rv32ua-p-amomin_w.elf (0.2775ms)
-✔ ref rv32ua-p-amominu_w.elf (0.351ms)
-✔ ref rv32ua-p-amoor_w.elf (0.3304ms)
-✔ ref rv32ua-p-amoswap_w.elf (0.3022ms)
-✔ ref rv32ua-p-amoxor_w.elf (0.2911ms)
-✔ ref rv32ua-p-lrsc.elf (4.2317ms)
-✔ ref rv32ui-p-add.elf (0.6046ms)
-✔ ref rv32ui-p-addi.elf (0.3665ms)
-✔ ref rv32ui-p-and.elf (0.4998ms)
-✔ ref rv32ui-p-andi.elf (0.489ms)
-✔ ref rv32ui-p-auipc.elf (0.4928ms)
-✔ ref rv32ui-p-beq.elf (0.5825ms)
-✔ ref rv32ui-p-bge.elf (0.5297ms)
-✔ ref rv32ui-p-bgeu.elf (0.5693ms)
-✔ ref rv32ui-p-blt.elf (0.4557ms)
-✔ ref rv32ui-p-bltu.elf (0.5706ms)
-✔ ref rv32ui-p-bne.elf (0.3687ms)
-✔ ref rv32ui-p-fence.elf (0.2886ms)
-✔ ref rv32ui-p-fence_i.elf (0.3257ms)
-✔ ref rv32ui-p-jal.elf (0.2278ms)
-✔ ref rv32ui-p-jalr.elf (0.2539ms)
-✔ ref rv32ui-p-lb.elf (0.343ms)
-✔ ref rv32ui-p-lbu.elf (0.3246ms)
-✔ ref rv32ui-p-ld_st.elf (0.7197ms)
-✔ ref rv32ui-p-lh.elf (0.4563ms)
-✔ ref rv32ui-p-lhu.elf (0.472ms)
-✔ ref rv32ui-p-lui.elf (0.3049ms)
-✔ ref rv32ui-p-lw.elf (0.3689ms)
-✔ ref rv32ui-p-ma_data.elf (0.5891ms)
-✔ ref rv32ui-p-or.elf (0.5951ms)
-✔ ref rv32ui-p-ori.elf (0.3958ms)
-✔ ref rv32ui-p-sb.elf (0.5854ms)
-✔ ref rv32ui-p-sh.elf (0.586ms)
-✔ ref rv32ui-p-simple.elf (0.2847ms)
-✔ ref rv32ui-p-sll.elf (0.4235ms)
-✔ ref rv32ui-p-slli.elf (0.2903ms)
-✔ ref rv32ui-p-slt.elf (0.8229ms)
-✔ ref rv32ui-p-slti.elf (0.9427ms)
-✔ ref rv32ui-p-sltiu.elf (0.6069ms)
-✔ ref rv32ui-p-sltu.elf (2.4611ms)
-✔ ref rv32ui-p-sra.elf (1.0454ms)
-✔ ref rv32ui-p-srai.elf (0.5565ms)
-✔ ref rv32ui-p-srl.elf (0.7286ms)
-✔ ref rv32ui-p-srli.elf (0.4777ms)
-✔ ref rv32ui-p-st_ld.elf (0.7226ms)
-✔ ref rv32ui-p-sub.elf (0.8453ms)
-✔ ref rv32ui-p-sw.elf (0.7753ms)
-✔ ref rv32ui-p-xor.elf (0.3906ms)
-✔ ref rv32ui-p-xori.elf (0.3278ms)
-✔ ref rv32um-p-div.elf (0.2481ms)
-✔ ref rv32um-p-divu.elf (0.2284ms)
-✔ ref rv32um-p-mul.elf (0.3629ms)
-✔ ref rv32um-p-mulh.elf (0.5283ms)
-✔ ref rv32um-p-mulhsu.elf (0.4242ms)
-✔ ref rv32um-p-mulhu.elf (0.5264ms)
-✔ ref rv32um-p-rem.elf (0.3084ms)
-✔ ref rv32um-p-remu.elf (0.3032ms)
-(node:17848) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+✔ GPU no-op kernel runs headless (835.4303ms)
+✔ ref rv32mi-p-breakpoint.elf (4.1053ms)
+✔ ref rv32mi-p-csr.elf (1.4461ms)
+✔ ref rv32mi-p-illegal.elf (1.5932ms)
+✔ ref rv32mi-p-instret_overflow.elf (1.1206ms)
+✔ ref rv32mi-p-lh-misaligned.elf (1.2929ms)
+✔ ref rv32mi-p-lw-misaligned.elf (0.896ms)
+✔ ref rv32mi-p-ma_addr.elf (1.0884ms)
+✔ ref rv32mi-p-ma_fetch.elf (1.0028ms)
+✔ ref rv32mi-p-mcsr.elf (0.8778ms)
+✔ ref rv32mi-p-pmpaddr.elf (1.0085ms)
+✔ ref rv32mi-p-sbreak.elf (1.1247ms)
+✔ ref rv32mi-p-scall.elf (0.7315ms)
+✔ ref rv32mi-p-sh-misaligned.elf (0.743ms)
+✔ ref rv32mi-p-shamt.elf (0.7452ms)
+✔ ref rv32mi-p-sw-misaligned.elf (0.7699ms)
+✔ ref rv32mi-p-zicntr.elf (0.8252ms)
+✔ ref rv32si-p-csr.elf (0.8554ms)
+✔ ref rv32si-p-dirty.elf (1.2436ms)
+✔ ref rv32si-p-ma_fetch.elf (2.0087ms)
+✔ ref rv32si-p-sbreak.elf (1.4617ms)
+✔ ref rv32si-p-scall.elf (0.8509ms)
+✔ ref rv32si-p-wfi.elf (0.7787ms)
+✔ ref rv32ua-p-amoadd_w.elf (0.9312ms)
+✔ ref rv32ua-p-amoand_w.elf (0.8509ms)
+✔ ref rv32ua-p-amomax_w.elf (0.6734ms)
+✔ ref rv32ua-p-amomaxu_w.elf (0.6883ms)
+✔ ref rv32ua-p-amomin_w.elf (0.6567ms)
+✔ ref rv32ua-p-amominu_w.elf (0.7944ms)
+✔ ref rv32ua-p-amoor_w.elf (0.725ms)
+✔ ref rv32ua-p-amoswap_w.elf (0.7678ms)
+✔ ref rv32ua-p-amoxor_w.elf (0.761ms)
+✔ ref rv32ua-p-lrsc.elf (3.4636ms)
+✔ ref rv32ui-p-add.elf (0.9821ms)
+✔ ref rv32ui-p-addi.elf (0.8228ms)
+✔ ref rv32ui-p-and.elf (0.7863ms)
+✔ ref rv32ui-p-andi.elf (0.8211ms)
+✔ ref rv32ui-p-auipc.elf (1.2023ms)
+✔ ref rv32ui-p-beq.elf (1.036ms)
+✔ ref rv32ui-p-bge.elf (0.8127ms)
+✔ ref rv32ui-p-bgeu.elf (0.8501ms)
+✔ ref rv32ui-p-blt.elf (1.0261ms)
+✔ ref rv32ui-p-bltu.elf (0.946ms)
+✔ ref rv32ui-p-bne.elf (1.0277ms)
+✔ ref rv32ui-p-fence.elf (0.874ms)
+✔ ref rv32ui-p-fence_i.elf (1.0912ms)
+✔ ref rv32ui-p-jal.elf (0.9731ms)
+✔ ref rv32ui-p-jalr.elf (0.9547ms)
+✔ ref rv32ui-p-lb.elf (0.7496ms)
+✔ ref rv32ui-p-lbu.elf (0.7623ms)
+✔ ref rv32ui-p-ld_st.elf (1.1814ms)
+✔ ref rv32ui-p-lh.elf (0.7692ms)
+✔ ref rv32ui-p-lhu.elf (0.8233ms)
+✔ ref rv32ui-p-lui.elf (0.8485ms)
+✔ ref rv32ui-p-lw.elf (0.8223ms)
+✔ ref rv32ui-p-ma_data.elf (0.8233ms)
+✔ ref rv32ui-p-or.elf (0.9037ms)
+✔ ref rv32ui-p-ori.elf (0.7003ms)
+✔ ref rv32ui-p-sb.elf (0.9416ms)
+✔ ref rv32ui-p-sh.elf (0.7872ms)
+✔ ref rv32ui-p-simple.elf (0.8439ms)
+✔ ref rv32ui-p-sll.elf (1.309ms)
+✔ ref rv32ui-p-slli.elf (0.97ms)
+✔ ref rv32ui-p-slt.elf (1.145ms)
+✔ ref rv32ui-p-slti.elf (2.1142ms)
+✔ ref rv32ui-p-sltiu.elf (1.1503ms)
+✔ ref rv32ui-p-sltu.elf (1.0206ms)
+✔ ref rv32ui-p-sra.elf (0.8078ms)
+✔ ref rv32ui-p-srai.elf (0.8178ms)
+✔ ref rv32ui-p-srl.elf (0.9707ms)
+✔ ref rv32ui-p-srli.elf (0.93ms)
+✔ ref rv32ui-p-st_ld.elf (0.8752ms)
+✔ ref rv32ui-p-sub.elf (0.7414ms)
+✔ ref rv32ui-p-sw.elf (0.636ms)
+✔ ref rv32ui-p-xor.elf (0.7206ms)
+✔ ref rv32ui-p-xori.elf (0.7886ms)
+✔ ref rv32um-p-div.elf (0.5943ms)
+✔ ref rv32um-p-divu.elf (0.5608ms)
+✔ ref rv32um-p-mul.elf (0.7172ms)
+✔ ref rv32um-p-mulh.elf (0.8624ms)
+✔ ref rv32um-p-mulhsu.elf (0.9996ms)
+✔ ref rv32um-p-mulhu.elf (0.8914ms)
+✔ ref rv32um-p-rem.elf (0.8416ms)
+✔ ref rv32um-p-remu.elf (0.7385ms)
+(node:13352) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 204800 steps, 0 mismatches
-✔ misaligned pc, general core = reference (8687.231ms)
+✔ misaligned pc, general core = reference (6085.8622ms)
 204800 steps, 0 mismatches
-✔ misaligned pc, campaign core = reference (9488.3039ms)
+✔ misaligned pc, campaign core = reference (6980.2695ms)
 10240 steps, machine 81, chunk 0 (steps 0..20)
-✔ misaligned pc, campaign core = reference: planted bug is caught (7720.418ms)
-(node:4692) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+✔ misaligned pc, campaign core = reference: planted bug is caught (5763.5993ms)
+(node:22380) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 machine 15, chunk 1 (steps 5000..10000)
 first divergence at step 4989 of the chunk (machine 15)
 x10: ref 0x00000000 gpu 0x00000001
-✔ planted bug is caught, general core: MULHU off by one when rs1 is 0xffffffff (5819.1685ms)
+✔ planted bug is caught, general core: MULHU off by one when rs1 is 0xffffffff (4848.9291ms)
 machine 13, chunk 0 (steps 0..10000)
 first divergence at step 399 of the chunk (machine 13)
 x4: ref 0x00000000 gpu 0xfffffffb
-✔ planted bug is caught, general core: stale TLB: stores to page tables no longer drop cached translations (6219.419ms)
+✔ planted bug is caught, general core: stale TLB: stores to page tables no longer drop cached translations (4439.5133ms)
 machine 1, chunk 0 (steps 0..10000)
 first divergence at step 168 of the chunk (machine 1)
 PC: ref 0x80000118 gpu 0x80000150
-✔ planted bug is caught, general core: stale fetch translation after mret and sret (6698.2778ms)
+✔ planted bug is caught, general core: stale fetch translation after mret and sret (4710.9419ms)
 machine 15, chunk 1 (steps 5000..10000)
 first divergence at step 4989 of the chunk (machine 15)
 x10: ref 0x00000000 gpu 0x00000001
-✔ planted bug is caught, campaign core: MULHU off by one when rs1 is 0xffffffff (7100.5222ms)
+✔ planted bug is caught, campaign core: MULHU off by one when rs1 is 0xffffffff (5451.825ms)
 machine 13, chunk 0 (steps 0..10000)
 first divergence at step 399 of the chunk (machine 13)
 x4: ref 0x00000000 gpu 0xfffffffb
-✔ planted bug is caught, campaign core: stale TLB: stores to page tables no longer drop cached translations (7764.5103ms)
+✔ planted bug is caught, campaign core: stale TLB: stores to page tables no longer drop cached translations (5462.6134ms)
 machine 1, chunk 0 (steps 0..10000)
 first divergence at step 168 of the chunk (machine 1)
 PC: ref 0x80000118 gpu 0x80000150
-✔ planted bug is caught, campaign core: stale fetch translation after mret and sret (7828.7219ms)
-(node:7420) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+✔ planted bug is caught, campaign core: stale fetch translation after mret and sret (5682.1849ms)
+(node:22972) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 [page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
 [page] chunk 1/10: 10240000 steps
@@ -144,5 +144,131 @@ PC: ref 0x80000118 gpu 0x80000150
 [page] chunk 8/10: 81920000 steps
 [page] chunk 9/10: 92160000 steps
 [page] chunk 10/10: 102400000 steps
-2026-12-22T08:04:00.083Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12952
-✔ differential, general core: 1024 random programs x 100000 steps (16069.5384ms)
+2026-12-22T12:58:57.311Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=10097
+✔ differential, general core: 1024 random programs x 100000 steps (12250.5879ms)
+(node:14560) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+83/83 passed on GPU in 3157 ms
+✔ riscv-tests pass on the GPU, general core (4145.1438ms)
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+83/83 passed on GPU in 4306 ms
+✔ riscv-tests pass on the GPU, campaign core (5214.6826ms)
+(node:23992) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+Hello from RISC-V on a GPU! This line was produced by a hart emulated in a WebGPU compute shader.
+misa = 0x40141101
+2026-12-22T12:59:11.503Z hello: instret=1130 gpu 0.10 MIPS (11 ms incl. readback, final budget 25000) ref 0.52 MIPS (2 ms) on RTX 4050 Laptop / i5-13450HX
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+warpmark: 10 iterations, checksum 0x3f12fc96, 286999 instructions/iteration
+2026-12-22T12:59:13.034Z warpmark: instret=2870914 gpu 2.15 MIPS (1337 ms incl. readback, final budget 24445) ref 20.60 MIPS (139 ms) on RTX 4050 Laptop / i5-13450HX
+✔ bare metal on the GPU (5475.0597ms)
+✔ page terminal shows bare-metal output (4669.691ms)
+(node:10532) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+2026-12-22T13:04:51.855Z linux-diff core=general machines=1 steps=600000000 busy_steps=467000000 chunk=1000000 chunks=600 prompt_at_chunk=46 mismatches=0 ms=332351
+066371] devtmpfs: initialized
+[    0.099722] futex hash table entries: 256 (order: 0, 3072 bytes, linear)
+[    0.169131] cpu0: Ratio of byte access time to unaligned word access is 3.98, unaligned accesses are fast
+[    0.213502] clocksource: Switched to clocksource riscv_clocksource
+[    0.285276] workingset: timestamp_bits=30 max_order=14 bucket_order=0
+[    1.130555] riscv-plic: plic@c000000: mapped 31 interrupts with 1 handlers for 2 contexts.
+[    2.072486] Serial: 8250/16550 driver, 1 ports, IRQ sharing disabled
+[    2.127930] printk: legacy console [ttyS0] disabled
+[    2.142914] 10000000.serial: ttyS0 at MMIO 0x10000000 (irq = 1, base_baud = 230400) is a 16550A
+[    2.145594] printk: legacy console [ttyS0] enabled
+[    2.145594] printk: legacy console [ttyS0] enabled
+[    2.147429] printk: legacy bootconsole [sbi0] disabled
+[    2.147429] printk: legacy bootconsole [sbi0] disabled
+[    2.629159] clk: Disabling unused clocks
+[    3.071086] Freeing unused kernel image (initmem) memory: 2248K
+[    3.072137] Kernel memory protection not selected by kernel config.
+[    3.073079] Run /init as init process
+WarpBoot userland up
+root@warpboot:~# uname -a
+Linux warpboot 6.12.123 #1 Mon Dec 21 21:31:29 UTC 2026 riscv32 GNU/Linux
+hroot@warpboot:~# hello
+whhello from C on WarpBoot: 2262 primes below 20000, sum 21171191
+root@warpboot:~# while :;do gzip -c /bin/busybox|gunzip|sha256sum;ls -R /proc|so
+rt|md5sum;awk "BEGIN{while(i<9999)s+=i++*3;print s}";done
+
+✔ Linux boot differential, general core (600 x 1000000 steps) (333328.7187ms)
+2026-12-22T13:04:56.858Z ref boot: 46998390 instructions to prompt+, 4.3 s, 10.9 MIPS, console 0x337fc37c
+(node:9484) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+2026-12-22T13:05:20.309Z gpu boot: 46775936 instructions, 18.0 s wall, 2.60 MIPS, guest time 4.93 s, console 0x337fc37c (RTX 4050 Laptop, Chromium headless)
+✔ Linux boots on the reference and on the GPU, same console (27873.4416ms)
+uname -a
+Linux warpboot 6.12.123 #1 Mon Dec 21 21:31:29 UTC 2026 riscv32 GNU/Linux
+root@warpboot:~#
+ls /
+[1;34mbin[m      [1;32minit[m     [1;36mlinuxrc[m  [1;34mopt[m      [1;34mrun[m      [1;34mtmp[m
+[1;34mdev[m      [1;34mlib[m      [1;34mmedia[m    [1;34mproc[m     [1;34msbin[m     [1;34musr[m
+[1;34metc[m      [1;36mlib32[m    [1;34mmnt[m      [1;34mroot[m     [1;34msys[m      [1;34mvar[m
+root@warpboot:~#
+cat /proc/cpuinfo
+processor	: 0
+hart		: 0
+isa		: rv32ima_zicntr_zicsr_zifencei
+mmu		: sv32
+mvendorid	: 0x0
+marchid		: 0x0
+mimpid		: 0x0
+hart isa	: rv32ima_zicntr_zicsr_zifencei
+
+root@warpboot:~#
+hello
+hello from C on WarpBoot: 2262 primes below 20000, sum 21171191
+root@warpboot:~#
+echo w0x0-w1x919-w2x838-w3x757-w4x676-w5x595-w6x514-w7x433-w8x3
+52-w9x271-w10x190-w11x109-w12x28-w13x947-w14x866-w15x785-w16x704-w17x623-w18x542
+-w19x461-w20x380-w21x299-w22x218-w23x137-w24x56-w25x975-w26x894-w27x813-w28x732-
+w29x651-w30x570-w31x489-w32x408-w33x327-w34x246-w35x165-w36x84-w37x3-w38x922-w39
+x841 | wc -c
+303
+root@warpboot:~#
+✔ interactive shell on the GPU (33495.8719ms)
+warpmark round 0 checksum 0x3f12fc96
+warpmark round 0 checksum 0x3f12fc96
+warpmark round 0 checksum 0x3f12fc96
+1024 machines · 1024 running · 0 asleep · 0 halted · 3279 MIPS aggregate · machine 0 selected · F2: type to all
+✔ wall: 1024 warpmark machines all print (9969.1763ms)
+2026-12-22T13:06:13.498Z m6-wall-linux machines=1024 correct=1024 seconds=1.0 pool_pages=113664
+✔ 1024 Linux machines run hello concurrently (7939.2688ms)
+snapshot 282 bytes; after restore: ghi | line 2 hash 0x3b285679 at cycle 1189691 | >
+✔ page: save snapshot, restore, machine rewinds (6502.4179ms)
+(node:16816) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+page A: boot 1 frames, snapshot 201 bytes, script 22 frames, console 0x21833a79, RAM 0x543f70fd
+hello
+line 1 hash 0x4f9f2cab at cycle 10413
+> snapshot test
+line 2 hash 0x0a94dca3 at cycle 25543
+> x
+line 3 hash 0xfd0c5087 at cycle 30350
+> last line
+line 4 hash 0xc3ce6b71 at cycle 110477
+>
+page B (fresh, restored): console 0x21833a79, RAM 0x543f70fd
+page C (fresh boot, same schedule): console 0x21833a79, RAM 0x543f70fd
+✔ snapshot restore + determinism (bare metal) (16113.384ms)
+native rand-false: 15000000 steps, 0 mismatches
+native rand-true: 15000000 steps, 0 mismatches
+native linux: 50000000 steps, 0 mismatches
+✔ native = reference, random programs, paging=false (2666.5415ms)
+✔ native = reference, random programs, paging=true (2079.1867ms)
+✔ native = reference, Linux boot (8966.1526ms)
+✔ DTB header and token stream are well formed (1.6165ms)
+10000000 steps in 0.93 s = 10.7 M steps/s on the reference; 0 programs stopped early
+✔ random programs run for the whole budget (936.6693ms)
+snapshot 2360 bytes for a 65536 byte machine
+✔ snapshot -> restore -> identical continuation (144.0854ms)
+ℹ tests 115
+ℹ suites 0
+ℹ pass 115
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 650697.0271

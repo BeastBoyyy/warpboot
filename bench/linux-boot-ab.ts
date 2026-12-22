@@ -1,7 +1,7 @@
 // A/B of core changes on the Linux boot: one machine boots the kernel to the shell prompt on the GPU with each
-// variant (gpu/experiments.ts; "base" = the current core; "@path" = another copy of core.wgsl), alternating, REPS times
+// variant (gpu/experiments.ts; "base" = core.wgsl; "campaign" = core-campaign.wgsl; "@path" = another copy of core.wgsl), alternating, REPS times
 // each. Reports wall seconds and MIPS to bench/results/linux-boot-ab.tsv.
-// Usage: git show v1.0.0:gpu/core.wgsl > build/core-v1.wgsl; node bench/linux-boot-ab.ts base,@build/core-v1.wgsl [reps]
+// Usage: node bench/linux-boot-ab.ts base,no-tlb,campaign [reps]
 import { appendFileSync } from 'node:fs';
 import { openPage } from '../tests/browser.ts';
 
@@ -20,7 +20,7 @@ for (let r = 0; r < reps; r++) {
       const other = v.startsWith('@') ? wgslPrivateState() + await (await fetch('/' + v.slice(1))).text() : '';
       const device = await getDevice();
       const image = new Uint8Array(await (await fetch('/build/guest/Image')).arrayBuffer());
-      const runner = await Runner.create(await GpuMachines.load(device, [linuxMachine(image)], { patch: v === 'base' ? undefined : other ? () => other : EXPERIMENTS[v] }));
+      const runner = await Runner.create(await GpuMachines.load(device, [linuxMachine(image)], { core: v === 'campaign' ? 'campaign' : undefined, patch: v === 'base' || v === 'campaign' ? undefined : other ? () => other : EXPERIMENTS[v] }));
       runner.pipeline = true;
       let out = '';
       runner.onOutput = (_m: number, b: Uint8Array) => { out += new TextDecoder().decode(b); };

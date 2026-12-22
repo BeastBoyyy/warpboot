@@ -1,2 +1,10 @@
 2026-12-22T06:15:01.011Z linux-diff machines=1 steps=600000000 chunk=1000000 chunks=600 prompt_at_chunk=46 mismatches=0 ms=331395
 
+2026-12-22T08:09:11.605Z linux-diff core=general machines=1 steps=600000000 busy_steps=467000000 chunk=1000000 chunks=600 prompt_at_chunk=46 mismatches=0 ms=292145
+
+2026-12-22T08:34:51.288Z linux-diff core=general machines=1 steps=600000000 busy_steps=467000000 chunk=1000000 chunks=600 prompt_at_chunk=46 mismatches=0 ms=299241
+
+2026-12-22T08:39:59.305Z linux-diff core=campaign machines=1 steps=600000000 busy_steps=467000000 chunk=1000000 chunks=600 prompt_at_chunk=46 mismatches=0 ms=306042
+
+2026-12-22T13:04:51.855Z linux-diff core=general machines=1 steps=600000000 busy_steps=467000000 chunk=1000000 chunks=600 prompt_at_chunk=46 mismatches=0 ms=332351
+

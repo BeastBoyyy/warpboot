@@ -61,23 +61,23 @@ Reading: one machine needs ~420 ns per step on this GPU (~800 GPU cycles), consi
 interpreter loop on a single SIMT lane with no branch prediction and L1/L2 latency on every fetch. The GPU's
 strength is many machines at once (see the scaling study), not one fast hart.
 
-## Second core (2026-12-22): made for machines that run different code
+## Second core (2026-12-22): made for machines at different points of one program
 
-Everything above was measured with the core of release v1.0.0. The fault-injection campaigns (`docs/fault-study.md`) need
-machines that sit at different instructions, so the hot path was rewritten: all common instructions share one straight
-path with one place that touches memory, and each lane has a 16-entry TLB in workgroup memory. `gpu/core.wgsl` is this
-second core. It is faster on mixed code and slower when all machines run in step:
+Everything above is about `gpu/core.wgsl`, the core the page uses. Fault-injection campaigns (`docs/fault-study.md`) need
+machines that sit at different instructions, so `gpu/core-campaign.wgsl` rewrites the hot path: all common instructions share one
+straight path with one place that touches memory, and each lane has a 16-entry TLB in workgroup memory. Both cores alternated in one session,
+two rounds each (`node bench/exp.ts base,campaign ...`, `node bench/linux-boot-ab.ts base,campaign`):
 
-| Bench (M steps/s, one round, variants alternated) | v1.0.0 core | second core | |
+| Bench | general core | campaign core | |
 |---|---|---|---|
-| `exp.ts` warpmark, 1 machine | 3.39-3.42 | 2.86 | -16% |
-| `exp.ts` warpmark, 1,024 machines, all in step | 2,827-2,834 | 2,109-2,114 | -25% |
-| `exp.ts` `WORKLOAD=phase`, 256 machines, no two at the same instruction | 158.5 | 267 | +69% |
-| `linux-boot-ab.ts`, one machine boots Linux, two runs each | 17.13-17.38 s | 18.79-18.99 s | 9% slower |
+| One machine boots Linux | 16.8-16.9 s | 18.7-19.1 s | 12% slower |
+| warpmark, 1 machine (M steps/s) | 3.48-3.50 | 2.87-2.89 | -18% |
+| warpmark, 1,024 machines, all in step | 2,890-2,911 | 2,139-2,142 | -26% |
+| a different random program per machine, 1,024 | 199-201 | 186-187 | -7% |
+| `WORKLOAD=phase`: one program, no two machines at the same instruction, 256 | 159-160 | 270-271 | **+69%** |
+| the same, 1,024 machines | 561-568 | 1,048-1,052 | **+86%** |
 
-(The 158.5 was measured earlier the same day, in the round where the second core without the first row below had 265.9.)
-
-Tried on the second core, `exp.ts` warpmark 1 / 1,024 machines and `phase` 256 machines, M steps/s:
+Tried on the campaign core, `exp.ts` warpmark 1 / 1,024 machines and `phase` 256 machines, M steps/s:
 
 | # | Change | before | after | Kept? |
 |---|---|---|---|---|

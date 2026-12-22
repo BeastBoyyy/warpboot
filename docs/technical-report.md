@@ -19,7 +19,7 @@ On an RTX 4050 Laptop GPU, one emulated machine boots Linux to the shell in 18.2
 24 s before the copy-on-write pool (one ~2 GiB storage binding) is exhausted; 4,096 machines cloned from a booted
 snapshot run a program concurrently. Bare-metal throughput reaches 7.6-8.2 G steps/s at 16,384 machines when
 machines run the same code, about 10x less when every machine runs different code. The differential harness
-compared GPU and reference over 1.42 x 10^9 steps (random programs, including live page-table changes, and a
+compared both GPU cores and the reference over 2.84 x 10^9 steps (random programs, including live page-table changes, and a
 Linux boot with shell input) with no mismatch.
 
 ## 1. Why a GPU is the wrong shape, and what to do about it
@@ -108,10 +108,10 @@ input script (bytes typed at fixed frames), and compares against (a) a fresh bro
 snapshot and plays the same script and (b) a fresh page that boots from scratch with the same schedule: the
 console, all state words and the RAM hash must be identical.
 
-**Totals.** `node bench/diff-total.ts` on the final core (`bench/results/diff-total.md`): 8 batches of random
+**Totals.** `node bench/diff-total.ts` on the final cores (`bench/results/diff-total.md`), for each of the two GPU cores (§7): 8 batches of random
 programs (1,024 machines without and with paging, 512 machines copy-on-write without and with paging; 8.19 x 10^8
-steps) plus one machine booting Linux and running a typed script of shell commands for 600 chunks of 10^6 steps
-(6 x 10^8 steps, prompt reached in chunk 46): **1,419,200,000 steps, 0 mismatches.** The Linux snapshot variant
+steps) plus one machine booting Linux and running a typed shell loop (gzip, sha256sum, sort, md5sum, awk) for 600 chunks of 10^6 steps
+(6 x 10^8 steps, prompt reached in chunk 46, guest busy in 4.67 x 10^8). Together **2,838,400,000 steps, 0 mismatches.** The Linux snapshot variant
 of the determinism test passes as well (1.56 MB snapshot; console 0xf0461e68 and RAM hash 0x2063bb63 equal in
 all three pages).
 
@@ -188,7 +188,14 @@ machines the pool runs out before any machine reaches the prompt, and all halt w
 consume memory in lockstep). Starting from a snapshot taken at the prompt, each clone needs only the pages it
 writes: 448 KiB after running `hello`, so 1,024 and 4,096 clones fit (`bench/results/linux-wall.log`).
 
-## 7. Related work
+## 7. Fault injection
+
+Thousands of copies of one run, each with one flipped bit, are the workload that fits this design best, and it is measured in a
+paper of its own (`paper/warpboot.pdf`, `docs/fault-study.md`). It uses a second core, `gpu/core-campaign.wgsl`, made for machines at different points of one program: all
+common instructions share one straight path, and each lane has a 16-entry TLB. It is 1.7-1.9x faster there and 7-26% slower elsewhere
+(`bench/results/optimizations.md`), so the page and the numbers in this report use the general core.
+
+## 8. Related work
 
 rvc (2021) first booted Linux in a GPU shader (an HLSL pixel shader in VRChat). ShaderEmu (2026) extends that
 line with a desktop and NOMMU Linux. LinuxOnCUDA/Chimera (2026) boots hundreds of isolated NOMMU Linux machines
@@ -199,7 +206,7 @@ the search is recorded in `docs/prior-art.md`. WarpBoot's contribution is the co
 API, MMU (Sv32) Linux, copy-on-write sharing across machines, and lockstep differential checking of the GPU
 against a reference, including under live page-table changes.
 
-## 8. Limits
+## 9. Limits
 
 - A single machine is slow (2.6 MIPS under Linux): a GPU lane exposes the full latency of every dependent
   step. The design pays off only with many machines.
@@ -212,7 +219,7 @@ against a reference, including under live page-table changes.
 - The reference interpreter was written by us as well; the differential harness cannot catch a misreading of
   the specification that both share. The riscv-arch-test suite was not run.
 
-## 9. Reproducing
+## 10. Reproducing
 
 Every table above names the script that produced it. `HANDOVER.md` lists all commands; `npm test` runs the
 test suite (GPU tests need a WebGPU-capable GPU; CI runs the GPU tests on SwiftShader).

@@ -7,7 +7,7 @@
 \input{gen/numbers.tex}
 \title{Latent Faults Stay in Step:\\Whole-System Fault Injection on a GPU}
 \author{BeastBoyyy\\\small\url{https://github.com/BeastBoyyy/warpboot}}
-\date{December 2026}
+\date{December 2026 (preprint, not peer-reviewed)}
 \begin{document}
 \maketitle
 
@@ -15,8 +15,8 @@
 A fault-injection campaign runs the same program thousands of times, each time with one flipped bit. We ask whether these
 runs stay close enough to each other for a GPU to execute them together, when every run is a complete computer: a RISC-V
 machine with virtual memory that runs Linux and real programs. We find that they split into two kinds. A \emph{latent} run
-carries wrong data but still executes the instructions of the fault-free run; thousands of them execute in step and cost a
-GPU little. A \emph{strayed} run executes other instructions, and is as expensive on a GPU as any divergent thread. We use
+carries wrong data but still executes the instructions of the fault-free run; on a GPU
+it costs one to three times as much as a fault-free copy. A \emph{strayed} run executes other instructions and costs about six times as much. We use
 this in a campaign engine that scouts every fault on the CPU, moves latent runs to the GPU, and keeps strayed ones on the
 CPU. On a laptop (16 CPU threads, one RTX 4050) and ten programs, it is \RegMin--\RegMax{} times as fast as the same
 CPU threads alone for register faults and \MemMin--\MemMax{} times for memory faults, with identical outcomes in all
@@ -40,7 +40,7 @@ A campaign is not a set of different programs, though. It is one execution, repe
 measures how long the repetitions stay together and builds a campaign engine on the answer. Contributions:
 \begin{itemize}\setlength\itemsep{0pt}
 \item A measurement of how whole-system fault runs behave on SIMT hardware: latent runs cost up to three times
-as much as fault-free copies, strayed runs up to six times (Section~\ref{sec:coherence}).
+as much as fault-free copies, strayed runs about six times (Section~\ref{sec:coherence}).
 \item A campaign engine that splits work by this property, with golden-relative memory: a run's private memory on the
 GPU is only what differs from the golden run (Section~\ref{sec:method}).
 \item An evaluation with ten programs on Linux, register and memory faults, against a native baseline with the same
@@ -82,7 +82,7 @@ Faults that find no room wait for the next wave.
 machines, and hands strays back. A handed-back fault is run again from its checkpoint on the CPU; no machine state is copied, because runs are deterministic.
 
 \textbf{Golden-relative memory.} Each machine has a page table that points to golden pages or private ones. The
-check pass returns every private page that is equal to the golden page of this checkpoint. What stays allocated is the damage: a few pages for most latent runs. Within an
+check pass returns every private page that is equal to the golden page of this checkpoint. What stays allocated is the damage. Within an
 interval a machine still copies every page it writes, so the number of machines admitted is set by the largest number of pages the golden run changes in one interval, known in advance.
 
 \textbf{End.} When nothing else is left, idle CPU threads also run faults that the GPU still holds. Whoever finishes first decides
@@ -98,8 +98,8 @@ without simulation, a known technique~\cite{berrojo,pitfalls}.
 \subsection{A core for divergent machines}
 A warp executes the union of its threads' paths. The usual interpreter, a switch with one arm per opcode, makes this union
 long. Our core sends all common instructions, including loads and stores that hit a small TLB, through one straight path with one memory
-access, and leaves the rest to a slow path. Against our earlier, conventional core this gives 1.7 times the throughput
-on 256 machines at different points of one program. It costs 16\,\% for a single machine and 25\,\% for 1,024 machines in step.
+access, and leaves the rest to a slow path. Against our general core, which has the conventional switch, this gives 1.7 and 1.9 times the throughput
+on 256 and 1,024 machines at different points of one program. It costs 18\,\% for a single machine and 26\,\% for 1,024 machines in step, so the emulator keeps both.
 
 \section{Setup}
 Laptop with an Intel Core i5-13450HX (16 threads), 24\,GB of memory and an NVIDIA RTX 4050 Laptop GPU (6\,GB), Windows 11, Chromium 161 (WebGPU on Direct3D 12). Our processes opt out of Windows power throttling, which otherwise slowed them by up to 3.5 times at moments that depended on what was on screen; twelve campaign runs measured before we noticed were discarded and repeated. We also repeated three runs whose times differed by more than 10\,\%. The CPU baseline is our Rust
@@ -115,9 +115,9 @@ The plan and five hypotheses were committed to the repository before the campaig
 \begin{figure}[t]\centering\includegraphics[width=\columnwidth]{gen/fault-coherence.pdf}
 \caption{Time of one interval of 50,000 steps in the middle of \texttt{sha256}, by kind of machine.}\label{fig:coherence}\end{figure}
 Figure~\ref{fig:coherence} compares groups of machines of the same size: identical copies of the golden run, latent runs, strayed runs, and runs
-picked without looking (``as they come''). Up to 256 machines, latent runs cost about the same as identical ones. From 1,024 machines on they cost two to three times as much.
-We did not separate the causes; candidates are private memory pages, which spread the accesses, and detours between checkpoints. Strayed runs cost 5.5 to 6 times as much as identical ones at every size.
-Runs as they come behave like strayed ones at up to 4,096 machines, although three in four of them are latent: which is what one expects if a warp takes as long as its slowest threads.
+picked without looking (``as they come''). With 32 machines latent runs cost the same as identical ones, with 256 a quarter more. From 1,024 machines on they cost two to three times as much.
+We did not separate the causes; candidates are private memory pages, which spread the accesses, and detours between checkpoints. Strayed runs cost 5.6 to 6.1 times as much as identical ones at every size.
+From 256 to 4,096 machines, runs as they come cost nearly as much as strayed ones, although three in four of them are latent. This is what one expects if a warp takes as long as its slowest threads.
 We had expected faulty machines, taken as they come, to reach at least half the throughput of identical ones. They reach 17--28\,\%. The split is therefore not an
 optimization on top of a method that works anyway; without it the GPU is slower than the CPU.
 
@@ -154,10 +154,10 @@ We wrote five hypotheses down before the first line of campaign code. Two failed
 \textbf{Outcomes.} For every fault run in Table~\ref{tab:speed}, the outcome class, the step at which it was decided, a hash of the
 final machine state and the console output were compared between the CPU campaign and the split campaign. All agree.
 In addition, 200 faults (20 per program) were replayed on a third implementation, a separate plain interpreter written in TypeScript: 0 differences over 338 million steps.
-All three were written by us, so a misreading of the instruction-set manual could be common to them. The 83 programs of the riscv-tests suite pass on each.
+All three were written by us, so a misreading of the instruction-set manual could be common to them. The 83 programs of the riscv-tests suite pass on the GPU cores and on the TypeScript interpreter; the native engine is compared with the latter on random programs and a Linux boot.
 
 \textbf{A bug that random testing missed.} A first version of the split sent every stray to the CPU at once. When we let the GPU keep
-strays, 3 of about 10,000 outcomes differed. All were flips of the two low bits of the program counter. The GPU core raised a misaligned-target
+strays, six outcomes differed. All were flips of the two low bits of the program counter. The GPU core raised a misaligned-target
 exception for a branch that was \emph{not} taken if the program counter itself was misaligned. No instruction sequence can
 reach that state, so differential testing with random programs could not either; a bit flip can.
 Fault injection is itself a test of the simulator, in states that programs do not reach.
@@ -193,9 +193,9 @@ on one GPU~\cite{linuxoncuda,gpuos}. We found no fault injection in them.
 \end{itemize}
 
 \section{Conclusion}
-Runs of a fault-injection campaign are not divergent by nature. As long as a fault is latent the run is, for a GPU, almost another copy of
-the golden run, and thousands of them fit. Once a run strays it belongs on a CPU. Splitting by this property speeds up
+Taken as they come, the runs of a whole-system fault-injection campaign are too divergent for a GPU. Sorted by whether they still follow the golden run, they are not:
+thousands of latent runs execute together at a third to a half of the speed of identical machines. Strayed runs belong on a CPU. Splitting by this property speeds up
 exact whole-system campaigns on commodity hardware, by an amount that the latent share of a program predicts.
 
-{\small\bibliographystyle{plain}\bibliography{refs}}
+{\footnotesize\bibliographystyle{plain}\bibliography{refs}}
 \end{document}

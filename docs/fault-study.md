@@ -8,6 +8,7 @@ CPU and the GPU by a property we measured: whether a faulty machine still walks 
 - All result tables, generated: [bench/results/fault summary](../bench/results/faults/summary.md)
 - Paper: [paper/warpboot.pdf](../paper/warpboot.pdf)
 - What is known and what we did not find: [prior-art.md](prior-art.md)
+- In the browser: `faults.html`, the fault lab (GPU only, no installation; it records its own fault-free run first)
 
 ## How it works
 
@@ -23,7 +24,7 @@ CPU and the GPU by a property we measured: whether a faulty machine still walks 
 5. **Outcome.** Vanished, masked (the output is right), silent data corruption (the output is wrong and nothing
    complained), program crash, kernel error, or hang.
 
-`gpu/campaign.wgsl` and `gpu/campaign.ts` are the GPU half, `native/src/main.rs` (`serve`) the CPU half, and
+`gpu/campaign.ts`, `gpu/campaign.wgsl` and `gpu/core-campaign.wgsl` are the GPU half, `native/src/main.rs` (`serve`) the CPU half, and
 `bench/faultlib.ts` (`hybridCampaign`) connects them.
 
 ## Programs and data
@@ -37,7 +38,21 @@ CPU and the GPU by a property we measured: whether a faulty machine still walks 
 | awk | BusyBox `awk`, sums per class | 20 records of the UCI digits |
 | picojpeg, qrduino, wikisort, aes, slre | Embench IoT: JPEG decoding, QR codes, sorting, AES, regular expressions | their own |
 
+## Hypotheses
+
+| | Hypothesis | Result |
+|---|---|---|
+| H1 | Faulty machines, as they come, reach at least 50% of the throughput of identical ones | **refuted**: 17-28% |
+| H2 | At least half of all register flips vanish exactly | supported: 63.5% overall, 9 of 10 programs (`sha256` 47%) |
+| H3 | Early stops cut the simulated steps at least 2x | supported: 2.5-6.9x |
+| H4 | The GPU beats 16 CPU threads | **refuted for the GPU alone** (6-8x slower); the CPU + GPU split, designed after that, is faster on all ten programs |
+| H5 | A flip during kernel code is more often fatal | **refuted**: 20.0% in the kernel, 22.4% in user code |
+
 ## Reproduce
+
+Timings need a quiet computer. On Windows, programs without a visible window are slowed down (3.5x in our runs); our scripts opt out
+(`bench/full-speed.ps1`), and `fault-report.ts` refuses repeats that differ by more than 10%. Runs we had to discard are in
+`bench/results/faults/campaigns-discarded.tsv`.
 
 ```sh
 cargo build --release --manifest-path native/Cargo.toml     # RUSTFLAGS="-C target-cpu=native" for the published timings

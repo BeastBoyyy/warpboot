@@ -33,7 +33,7 @@ function detail() {
   const [step, target, mask] = faults[chosen], l = look[chosen], k = Math.floor(step / C), o = outcomes[chosen];
   const user = golden.states[k * S.WORDS + S.PRIV] === 0;
   const text = l === 'vanished' || l === 'masked' ? goldenOut : o?.out;
-  $('detail').textContent = `Computer ${chosen}\nFlip: bit ${31 - Math.clz32(mask)} of ${ABI[target]}, after ${step.toLocaleString('en')} of ${golden.total.toLocaleString('en')} steps\n(around then ${user ? 'the program was' : 'the kernel was'} running)\n\n${MEANING[l]}\n${text === undefined ? '' : `\nIts console${l === 'vanished' ? ' (as the fault-free one)' : ''}:\n${text.replace(/\r/g, '')}`}`;
+  $('detail').textContent = `Computer ${chosen}\nFlip: bit ${31 - Math.clz32(mask)} of ${ABI[target]}, after ${step.toLocaleString('en')} of ${golden.total.toLocaleString('en')} steps\n(around then ${user ? 'the program was' : 'the kernel was'} running)\n\n${MEANING[l]}\n${text === undefined ? '' : `\nIts console${l === 'vanished' ? ' (as the fault-free one)' : ''}:\n${text.replace(/\r/g, '')}`}${l === 'sdc' ? `\nA fault-free computer prints:\n${goldenOut.replace(/\r/g, '')}` : ''}`;
 }
 /** One of the final looks, from the campaign's outcome. */
 function final(o: Outcome): Look {

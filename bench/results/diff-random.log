@@ -85,3 +85,39 @@ last instructions (reference):
 
 2026-12-22T08:04:00.083Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12952
 
+2026-12-22T08:25:42.026Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=13018
+
+2026-12-22T08:25:58.716Z random-diff core=general cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1025 mismatches=0 ms=12914
+
+2026-12-22T08:26:14.535Z random-diff core=general cow=true paging=false machines=512 steps=102400000 chunks=20 seed0=2049 mismatches=0 ms=13036
+
+2026-12-22T08:26:29.825Z random-diff core=general cow=true paging=true machines=512 steps=102400000 chunks=20 seed0=3073 mismatches=0 ms=12515
+
+2026-12-22T08:26:46.509Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=4097 mismatches=0 ms=13087
+
+2026-12-22T08:27:02.408Z random-diff core=general cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=5121 mismatches=0 ms=12197
+
+2026-12-22T08:27:17.902Z random-diff core=general cow=true paging=false machines=512 steps=102400000 chunks=20 seed0=6145 mismatches=0 ms=12733
+
+2026-12-22T08:27:32.902Z random-diff core=general cow=true paging=true machines=512 steps=102400000 chunks=20 seed0=7169 mismatches=0 ms=12221
+
+2026-12-22T08:27:50.486Z random-diff core=campaign cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=13939
+
+2026-12-22T08:28:07.827Z random-diff core=campaign cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1025 mismatches=0 ms=13655
+
+2026-12-22T08:28:24.749Z random-diff core=campaign cow=true paging=false machines=512 steps=102400000 chunks=20 seed0=2049 mismatches=0 ms=14214
+
+2026-12-22T08:28:41.516Z random-diff core=campaign cow=true paging=true machines=512 steps=102400000 chunks=20 seed0=3073 mismatches=0 ms=13907
+
+2026-12-22T08:28:59.540Z random-diff core=campaign cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=4097 mismatches=0 ms=14482
+
+2026-12-22T08:29:16.776Z random-diff core=campaign cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=5121 mismatches=0 ms=13472
+
+2026-12-22T08:29:33.667Z random-diff core=campaign cow=true paging=false machines=512 steps=102400000 chunks=20 seed0=6145 mismatches=0 ms=14217
+
+2026-12-22T08:29:50.120Z random-diff core=campaign cow=true paging=true machines=512 steps=102400000 chunks=20 seed0=7169 mismatches=0 ms=13731
+
+2026-12-22T08:43:24.971Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12940
+
+2026-12-22T12:58:57.311Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=10097
+

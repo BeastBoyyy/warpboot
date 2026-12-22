@@ -20,18 +20,19 @@ for (let round = 0; round < rounds; round++) for (const n of counts) for (const 
     const device = await getDevice();
     // `@path` measures another copy of core.wgsl, e.g. an old commit's saved under build/
     const other = v.startsWith('@') ? wgslPrivateState() + await (await fetch('/' + v.slice(1))).text() : '';
-    const patch = v === 'base' ? undefined : other ? () => other : EXPERIMENTS[v];
+    const core = v === 'campaign' ? 'campaign' as const : undefined;  // the other core
+    const patch = v === 'base' || core ? undefined : other ? () => other : EXPERIMENTS[v];
     let g;
     if (workload === 'random') {
       const { randomProgram } = await import('/ref/randprog.ts');
-      g = await GpuMachines.load(device, Array.from({ length: n }, (_, i) => randomProgram(1 + i)), { patch });
+      g = await GpuMachines.load(device, Array.from({ length: n }, (_, i) => randomProgram(1 + i)), { patch, core });
     } else if (workload === 'phase') { // warpmark, every machine at a different point: ordinary instructions only, no two lanes alike
       const bytes = new Uint8Array(await (await fetch('/build/guest/warpmark-loop.elf')).arrayBuffer());
       const m = testMachine(bytes);
-      g = await GpuMachines.load(device, Array.from({ length: n }, () => { m.run(1009); return { s: m.s.slice(), io: m.io.slice(), ram: m.ram.slice() }; }), { patch });
+      g = await GpuMachines.load(device, Array.from({ length: n }, () => { m.run(1009); return { s: m.s.slice(), io: m.io.slice(), ram: m.ram.slice() }; }), { patch, core });
     } else {
       const bytes = new Uint8Array(await (await fetch('/build/guest/warpmark-loop.elf')).arrayBuffer());
-      g = await GpuMachines.cloneShared(device, testMachine(bytes), n, n * 64, patch);
+      g = await GpuMachines.cloneShared(device, testMachine(bytes), n, n * 64, patch, core);
     }
     const runner = await Runner.create(g);
     runner.pipeline = true;

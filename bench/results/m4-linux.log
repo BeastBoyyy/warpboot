@@ -1,2 +1,4 @@
-2026-12-22T07:48:18.157Z ref boot: 46998390 instructions to prompt+, 4.4 s, 10.6 MIPS, console 0x337fc37c
-2026-12-22T07:48:44.779Z gpu boot: 46726096 instructions, 20.0 s wall, 2.34 MIPS, guest time 4.73 s, console 0x337fc37c (RTX 4050 Laptop, Chromium headless)
+2026-12-22T08:20:22.828Z ref boot: 46998390 instructions to prompt+, 4.5 s, 10.5 MIPS, console 0x337fc37c
+2026-12-22T08:20:46.056Z gpu boot: 46760700 instructions, 17.9 s wall, 2.61 MIPS, guest time 4.87 s, console 0x337fc37c (RTX 4050 Laptop, Chromium headless)
+2026-12-22T13:04:56.858Z ref boot: 46998390 instructions to prompt+, 4.3 s, 10.9 MIPS, console 0x337fc37c
+2026-12-22T13:05:20.309Z gpu boot: 46775936 instructions, 18.0 s wall, 2.60 MIPS, guest time 4.93 s, console 0x337fc37c (RTX 4050 Laptop, Chromium headless)

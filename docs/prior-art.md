@@ -85,3 +85,16 @@ wording in the README and the paper is "we did not find", with the gaps above st
 Every reference in `paper/refs.bib` that has a DOI was checked against Crossref (title, authors, venue, year). GangES was
 read; the others were read as abstracts, summaries or search excerpts only, a few by title.
 
+## Paper or technical report?
+
+Both, for different things. The emulator itself (Linux on a GPU, many machines, copy-on-write, lockstep checking) is a combination of
+known techniques: it stays a technical report (`docs/technical-report.md`). The fault-injection study is a paper (`paper/warpboot.pdf`), because it has a
+measurement and a method we did not find elsewhere, both backed by our own data:
+
+1. how whole-system fault runs behave on SIMT hardware: latent ones cost 1-3x a healthy copy, strayed ones about 6x, and a mix is nearly as slow as the strayed ones;
+2. a campaign engine that splits the runs between CPU and GPU by that property, and the bound `1/(1 - latent share)` on its gain.
+
+What speaks against overrating it: the speedup is modest (1.2x for register flips, 2.8x for memory flips, against our own CPU interpreter), measured on one laptop; every other
+ingredient (early stops, pruning, checkpoints, the observation that faulty copies are nearly identical) is known and cited; and two databases
+could not be searched. The paper is a preprint that nobody has reviewed. For a conference it would need more GPUs, longer programs, a faster CPU baseline
+(binary translation) and a manual search of Google Scholar and Semantic Scholar.

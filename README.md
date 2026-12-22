@@ -39,7 +39,7 @@ npm run dev                  # opens http://localhost:5173
 Verified word for word on a fresh clone by `node bench/quickstart.ts` (2026-12-21: Edge 159 with default flags
 reached the Linux prompt 27 s after opening the page; `bench/results/quickstart.log`).
 
-The page boots Linux on the GPU (about 20 s to the shell on an RTX 4050 Laptop) and then is an ordinary
+The page boots Linux on the GPU (about 18 s to the shell on an RTX 4050 Laptop) and then is an ordinary
 terminal. **Save snapshot** / **Load snapshot** store and restore the whole machine. If the status line says no
 WebGPU adapter was found, the browser has WebGPU off or the GPU is blocklisted (in Chromium, `chrome://gpu`).
 
@@ -53,7 +53,7 @@ Other pages:
 - `harness.html?plant=mulhu`: the differential harness catching a planted bug.
 - `?elf=./hello.elf&ram=1`: bare metal, no kernel needed.
 
-@@HOSTED@@
+A hosted copy (GitHub Pages) is prepared in `.github/workflows/pages.yml` but not switched on.
 
 Tests: `npx playwright install chromium`, then `npm test` (GPU tests open headless Chromium on the real GPU).
 Building the guest from source (Buildroot + Linux, ~1 h on a GitHub runner): `kernel/build.sh` (Linux host) or
@@ -66,7 +66,7 @@ different flip each time. WarpBoot does that with whole Linux computers, split b
 
 **The finding.** A faulty machine is in one of two states. *Latent*: some data is wrong, but it still executes the same
 instructions as the fault-free machine. *Strayed*: it is on another path. Latent machines can run together on a GPU by the thousand;
-strayed ones are 5.5-6x as expensive as healthy copies and belong on the CPU. A campaign can gain at most `1 / (1 - latent share)` from the GPU,
+strayed ones cost about 6x as much as healthy copies and belong on the CPU. A campaign can gain at most `1 / (1 - latent share)` from the GPU,
 and the measured gains follow that curve:
 
 <p align="center"><img src="docs/media/fault-speedup.svg" alt="speedup of CPU + GPU over 16 CPU threads against the share of latent steps, with the theoretical limit" width="560"></p>
@@ -86,7 +86,10 @@ programs). 63.5% of register flips vanish without a trace; 3.6% silently corrupt
 stack pointer are fatal. Of five hypotheses [written down beforehand](docs/fault-study-plan.md), two failed: taken as they come, faulty machines do *not*
 keep a GPU in step (17-28% of full speed, we expected 50%), and flips during kernel code are *not* more often fatal than in user code.
 
-- Try it: open `faults.html` (the **fault lab**) in the running page.
+- Try it: open `faults.html`, the **fault lab**, in the running page. Every square is a Linux computer with one flipped bit:
+
+<p align="center"><img src="docs/media/fault-lab.png" alt="the fault lab: 1,024 Linux computers, each with one flipped bit, coloured by what the flip did" width="820"></p>
+
 - How it works and how to reproduce it: [docs/fault-study.md](docs/fault-study.md). All tables: [summary](bench/results/faults/summary.md).
 - Paper: [paper/warpboot.pdf](paper/warpboot.pdf). What was known before, and what we did not find: [docs/prior-art.md](docs/prior-art.md).
 
@@ -174,21 +177,21 @@ All numbers below come from the scripts named with them, rerun from a clean buil
 | | Reference interpreter (TypeScript, CPU, Node 24) | WarpBoot (WGSL, GPU) |
 |---|---|---|
 | Instructions to the prompt | 47.0 M | 46.7 M |
-| Wall time | 4.4 s | 20.0 s |
-| Emulated MIPS | 10.6 | 2.34 |
+| Wall time | 4.7 s | 17.9 s |
+| Emulated MIPS | 10.0 | 2.61 |
 | Console up to the prompt | hash 0x337fc37c | hash 0x337fc37c (identical) |
 
-In the page, from opening the tab (including download and shader compilation, ~5 s) to the prompt takes 25-28 s
-(browser matrix below). With the core of v1.0.0, leaving out the TLB and fetch cache raised the boot from 17 to 31 s
+In the page, from opening the tab (including download and shader compilation, ~4 s) to the prompt takes 22-23 s
+(browser matrix below). Without the TLB and fetch cache the same GPU boot takes 32 s instead of 17 s
 ([optimizations](bench/results/optimizations.md#under-linux-tlb-and-fetch-cache)).
 
 **Many Linux machines** (`node bench/linux-wall.ts boot|clones N`, page `?wall=N`; `node --test tests/m6-wall-linux.test.ts`):
 
 | Machines | Workload | Outcome | Time | Private RAM per machine | Aggregate MIPS (status line at the end) |
 |---|---|---|---|---|---|
-| 64 / 256 / 320 | boot Linux from scratch, all at once | all reach the shell | 26 s | 6.2 MB | 118 / 491 / 578 |
+| 64 / 256 / 320 | boot Linux from scratch, all at once | all reach the shell | 24 s | 6.2 MB | 114 / 465 / 555 |
 | 400 | boot Linux from scratch | **all run out of pool** and halt (copy-on-write pool ~2 GiB, one binding) | | | |
-| 64 / 256 / 1,024 / 4,096 | clones of a booted snapshot each run `hello` | all print the right answer | within 2 s (checked every 2 s) | 448 KiB | 125 / 487 / 1,873 / 6,401 |
+| 64 / 256 / 1,024 / 4,096 | clones of a booted snapshot each run `hello` | all print the right answer | within 2 s (checked every 2 s) | 448 KiB | 118 / 477 / 1,833 / 6,190 |
 
 The machines share the kernel image (and, for clones, the booted RAM) copy-on-write; "private RAM" is the pages
 each machine wrote. So on this 6 GB laptop GPU the measured maximum is **320 concurrent fresh Linux boots**
@@ -201,23 +204,24 @@ measured after warm-up; bare metal):
 
 | Machines | 1 | 16 | 64 | 256 | 1,024 | 4,096 | 16,384 |
 |---|---|---|---|---|---|---|---|
-| identical random program (lanes in lockstep) | 1.95 | 30.2 | 101 | 402 | 1,613 | 5,353 | 5,704 |
-| a different random program per machine | 1.98 | 6.6 | 17.1 | 60.3 | 224 | 764 | 791 |
-| warpmark, shared copy-on-write image | 2.52 | 38.7 | 124 | 496 | 1,936 | 5,340 | 5,814 |
+| identical random program (lanes in lockstep) | 2.82 | 44.1 | 159 | 643 | 2,540 | 7,592 | 9,286 |
+| a different random program per machine | 2.84 | 7.2 | 17.1 | 63.4 | 242 | 857 | 1,126 |
+| warpmark, shared copy-on-write image | 2.98 | 46.1 | 163 | 647 | 2,548 | 7,776 | 8,649 |
 
 Throughput grows almost linearly to 1,024 machines and saturates the GPU's 20 SMs at about 4,096. Divergence
-costs a factor of 7: when every lane of a warp runs a different program the lanes serialise.
-`node bench/mips.ts` (warpmark to completion including readbacks): 2.20 / 129 / 504 / 1,986 MIPS on
+costs a factor of 8 to 10: when every lane of a warp runs a different program the lanes serialise.
+`node bench/mips.ts` (warpmark to completion including readbacks): 2.74 / 186 / 756 / 2,978 MIPS on
 1 / 64 / 256 / 1,024 machines.
 
 **Memory per machine**: state 384 B, console rings 9 KiB, plus RAM: 64 KiB private in the random-program runs,
 26 KB of copied pages for warpmark clones, 6.2 MB for a fresh Linux boot, 448 KiB for a Linux clone after
 `hello` (`bytes_per_machine` in the scaling CSV, `pool_pages_used` in `bench/results/linux-wall.log`).
 
-**Correctness** (`node bench/diff-total.ts`, [bench/results/diff-total.md](bench/results/diff-total.md)): GPU and
-reference compared in lockstep over **1,419,200,000 steps with 0 mismatches**: 8.19 x 10^8 steps of random
+**Correctness** (`node bench/diff-total.ts`, [bench/results/diff-total.md](bench/results/diff-total.md)): both GPU cores and the
+reference compared in lockstep over **2,838,400,000 steps with 0 mismatches**: 1.64 x 10^9 steps of random
 programs (1,024 machines plain and with live Sv32 page tables, 512 machines copy-on-write, with and without
-paging) and 6 x 10^8 steps of one machine booting Linux and running typed shell commands. 83/83 riscv-tests
+paging) and 1.2 x 10^9 steps of one machine booting Linux and running shell commands (compression, hashing, sorting, awk; the guest was busy
+in 9.3 x 10^8 of them and otherwise asleep). 83/83 riscv-tests
 pass on both. The three planted bugs (MULHU, stale TLB, stale fetch cache) are caught. Snapshot determinism
 (`tests/m7-snapshot.test.ts`, `GUEST=linux`): a 1.56 MB Linux snapshot restored in a fresh page and a fresh boot
 with the same input schedule give the same console (0xf0461e68), state and RAM hash (0x2063bb63).
@@ -227,9 +231,9 @@ installed on the test PC):
 
 | Browser | Flags | WebGPU adapter | Bare-metal hello | Linux |
 |---|---|---|---|---|
-| Microsoft Edge 159 (installed, headless) | default | NVIDIA (lovelace) | yes | shell prompt in 27 s |
-| Microsoft Edge 159 (installed, headless) | GPU flags | NVIDIA (lovelace) | yes | shell prompt in 28 s |
-| Chromium 161 (Playwright, headless) | GPU flags | NVIDIA (lovelace) | yes | shell prompt in 25 s |
+| Microsoft Edge 159 (installed, headless) | default | NVIDIA (lovelace) | yes | shell prompt in 22 s |
+| Microsoft Edge 159 (installed, headless) | GPU flags | NVIDIA (lovelace) | yes | shell prompt in 23 s |
+| Chromium 161 (Playwright, headless) | GPU flags | NVIDIA (lovelace) | yes | shell prompt in 22 s |
 | Chromium 161 (Playwright, headless) | default | none found | no | not run |
 
 "GPU flags" = `--enable-unsafe-webgpu --use-angle=d3d11 --disable-gpu-watchdog`. The CI also runs the GPU tests
@@ -238,14 +242,14 @@ on SwiftShader (software Vulkan) in headless Chromium on Linux.
 **What made it faster** ([bench/results/optimizations.md](bench/results/optimizations.md), each measured before
 and after): machine state in private variables for a whole dispatch (1.8-2.8x), the fetch cache and TLB
 (1.82x on the Linux boot), registers in workgroup memory (+3-10%), pipelined readback (+3-7%). An instruction
-cache in private or workgroup memory made it slower and was dropped. (Measured on the core of v1.0.0.) The shader compiles in 4.9-5.4 s
+cache in private or workgroup memory made it slower and was dropped. The shader compiles in 3.8-4.2 s
 (`node bench/compile.ts`).
 
 ## Limits
 
 Read these before the numbers.
 
-- **One machine is slow.** Linux boots to the shell in about 20 s on an RTX 4050 Laptop (about 2.4 M emulated
+- **One machine is slow.** Linux boots to the shell in about 18 s on an RTX 4050 Laptop (about 2.6 M emulated
   instructions per second); our own TypeScript interpreter does the same boot on the CPU in under 5 s, and
   native-code emulators are far faster still. A GPU lane sees the full latency of every dependent step; the
   design trades single-machine speed for running many machines.
@@ -274,9 +278,9 @@ Read these before the numbers.
   a binary translator would be faster. Programs are small (up to 21 M steps), faults are single bit flips in registers, the program
   counter and RAM, and caches and pipelines are not modelled. A machine that sleeps through two intervals counts
   as hung, which can be wrong for a program that would have woken up later (1 of 8,192 in a check on `sha256`).
-- **The core is tuned for mixed code.** It runs machines at different points of one program about 1.7x faster than the core of
-  v1.0.0, but everything else slower: the Linux boot by 9%, machines in step by 24-38%, and even fully different random programs by up to 30%
-  at 16,384 machines ([numbers](bench/results/optimizations.md)).
+- **Two GPU cores.** The campaign core is 1.7-1.9x faster for machines at different points of one program, and slower for everything
+  else (12% on the Linux boot, 18-26% for machines in step), so the page and the wall use the general one
+  ([numbers](bench/results/optimizations.md)). Both are tested against the reference.
 
 ## Roadmap
 

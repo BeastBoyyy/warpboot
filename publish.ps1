@@ -1,13 +1,12 @@
-# Publishes WarpBoot to GitHub: makes sure the (private) repo exists, pushes main, and creates or updates the
-# release with the web build, the guest images and the GPL source bundle. The repo stays private; making it
-# public is the owner's decision after review.
+# Publishes WarpBoot to GitHub: makes sure the repo exists (a new one starts private), pushes main, and creates or updates the
+# release with the web build, the guest images and the GPL source bundle. It never changes the repo's visibility.
 #
-#   pwsh ./publish.ps1 [-Tag v1.0.0] [-KernelRun <actions run id>]
+#   pwsh ./publish.ps1 [-Tag v1.1.0] [-KernelRun <actions run id>]
 #
 # Needs: gh (signed in), git, node/npm. The guest images come from build/guest (or are downloaded from the
 # given Actions run of the `kernel` workflow).
 param(
-  [string]$Tag = "v1.0.0",
+  [string]$Tag = "v1.1.0",
   [string]$KernelRun = ""
 )
 $ErrorActionPreference = "Stop"
