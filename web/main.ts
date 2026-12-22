@@ -7,6 +7,7 @@ import { linuxMachine, testMachine, DEFAULT_BOOTARGS } from '../ref/boot.ts';
 import { TIMEBASE_HZ } from '../ref/dtb.ts';
 import { S } from '../ref/layout.ts';
 import { startWall } from './wall.ts';
+import { nav } from './nav.ts';
 import { snapshotGpu, restoreGpu } from '../gpu/snapshot.ts';
 import { loadSnapshot } from '../ref/snapshot.ts';
 
@@ -14,6 +15,7 @@ const status = document.getElementById('status')!;
 const stats = document.getElementById('stats')!;
 const app = document.getElementById('app')!;
 const q = new URLSearchParams(location.search);
+document.getElementById('about')!.textContent = nav(q.has('elf') ? undefined : q.has('wall') ? './?wall=1024&snapshot=./booted.snap' : './');
 
 function fail(msg: string) { status.textContent = msg; status.classList.add('bad'); }
 
@@ -27,7 +29,8 @@ async function start() {
   // ?elf=<file> runs a bare-metal ELF (M-mode, UART); default: the Linux Image (kernel + initramfs).
   const elf = q.get('elf');
   const resp = await fetch(elf ?? q.get('image') ?? './Image');
-  if (!resp.ok) { fail(`guest image not found (${resp.status}); build it with kernel/build.sh`); return; }
+  // Vite's dev server answers a missing file with a web page.
+  if (!resp.ok || resp.headers.get('content-type')?.startsWith('text/html')) { fail('guest image not found: npm run fetch-guest'); return; }
   const bytes = new Uint8Array(await resp.arrayBuffer());
   const ramMiB = Number(q.get('ram') ?? (elf ? 1 : 64));
   const template = elf ? testMachine(bytes, ramMiB << 20) : linuxMachine(bytes, ramMiB << 20, q.get('bootargs') ?? DEFAULT_BOOTARGS);
@@ -60,15 +63,21 @@ async function start() {
     term.open(side);
     draw = startWall(runner, term, canvas, wallInfo);
   } else {
-    // ?snapshot=<url> resumes a saved machine (taken from the same guest image) instead of booting.
-    const snapUrl = q.get('snapshot');
-    const snapBytes = snapUrl ? new Uint8Array(await (await fetch(snapUrl)).arrayBuffer()) : null;
-    runner = await Runner.create(snapBytes ? await restoreGpu(device, snapBytes, template.ram) : await GpuMachines.load(device, [template]));
+    // ?snapshot=<url> resumes a saved machine (taken from the same guest image) instead of booting. With no parameters the
+    // page resumes the release's booted machine, or boots if that is missing or belongs to another Image. ?boot always boots.
+    const resume = async (url: string) => restoreGpu(device, new Uint8Array(await (await fetch(url)).arrayBuffer()), template.ram);
+    const snapUrl = q.get('snapshot'), fast = !['elf', 'image', 'ram', 'bootargs', 'snapshot', 'boot'].some((k) => q.has(k));
+    const resumed = snapUrl ? await resume(snapUrl) : fast ? await resume('./booted.snap').catch((e) => { console.warn('booting instead of resuming:', e); return null; }) : null;
+    runner = await Runner.create(resumed ?? await GpuMachines.load(device, [template]));
     runner.pipeline = true;
     term.open(app);
     const attach = (r: Runner) => { r.onOutput = (_, b) => { term.write(b); w.output += new TextDecoder().decode(b); }; };
     attach(runner);
     term.onData((d) => runner.type(0, d));
+    if (fast && resumed) { term.write('[Linux, resumed just after it booted]\r\n'); runner.type(0, '\n'); }  // Enter: the shell prints a new prompt
+    const link = document.getElementById('boot') as HTMLAnchorElement;
+    if (fast && resumed) { link.href = './?boot'; link.textContent = 'Watch it boot'; link.hidden = false; }
+    else if (q.has('boot')) { link.href = './'; link.textContent = 'Skip the boot'; link.hidden = false; }
     const snapshot = () => runner.hold(() => snapshotGpu(runner.g, 0, template.ram));
     const restore = async (bytes: Uint8Array) => {
       const r = await Runner.create(await restoreGpu(device, bytes, template.ram));
@@ -94,7 +103,7 @@ async function start() {
   term.focus();
   status.textContent = `WebGPU: ${gpuName} · ${wall ? `${wall} machines` : 'one machine'}`;
 
-  let last = performance.now(), lastInstret = 0;
+  let last = performance.now(), lastInstret = wall ? 0 : instret(runner.st);
   const loop = async () => {
     await runner.frame();
     const now = performance.now();

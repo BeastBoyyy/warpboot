@@ -18,7 +18,7 @@ for (const [name, channel] of [['Chromium (Playwright bundled, headless)', undef
         await page.waitForFunction(() => (window as any).warpboot?.output?.includes('Hello from RISC-V'), null, { timeout: 30_000 });
         hello = 'yes';
         if (linux) {
-          await page.goto(page.url().split('?')[0]);
+          await page.goto(page.url().split('?')[0] + '?boot');
           const t0 = Date.now();
           await page.waitForFunction(() => (window as any).warpboot?.output?.includes('root@warpboot'), null, { timeout: 1_800_000, polling: 1000 });
           boot = `shell prompt in ${((Date.now() - t0) / 1000).toFixed(0)} s`;

@@ -6,7 +6,9 @@ import { linuxMachine } from '../ref/boot.ts';
 import { recordGolden, runTo, typeCommand, type Golden } from '../ref/golden.ts';
 import { category, type Category } from '../ref/outcome.ts';
 import { S } from '../ref/layout.ts';
+import { nav } from './nav.ts';
 
+nav('./faults.html');
 const q = new URLSearchParams(location.search), $ = (id: string) => document.getElementById(id)!;
 const C = 50_000, cmd = q.get('cmd') ?? 'head -c 16000 /bin/busybox | sha256sum';
 type Look = 'waiting' | 'latent' | 'strayed' | Category;

@@ -7,7 +7,7 @@ import { openApp } from './browser.ts';
 import { PROMPT, haveImage } from './linux.ts';
 
 test('interactive shell on the GPU', { skip: !haveImage() && 'no build/guest/Image', timeout: 3_600_000 }, async () => {
-  const { page, close } = await openApp('');
+  const { page, close } = await openApp('?boot');
   const out = () => page.evaluate(() => (window as any).warpboot.output as string);
   const run = async (cmd: string, expect: RegExp, timeout = 600_000) => {
     const before = (await out()).length;
