@@ -28,6 +28,9 @@ export const S = {
   LAST_STEPS: 83,  // steps done by the last run() call (not architectural)
   PMAP_BASE: 84,   // GPU copy-on-write: word offset of this machine's page map, 0xffffffff = private RAM (no COW)
   TXH: 85, RXT: 86, // copies of IO TX_HEAD / RX_TAIL at the end of each run, so hosts find pending output in the state
+  // Fault-injection campaigns (gpu/campaign.ts): when STEPS reaches INJ_AT, INJ_MASK is xored into INJ_REG
+  // (0..31 register, 32 pc, 64+n RAM word n). STEPS counts every step since the start of the golden run.
+  INJ_AT: 87, INJ_REG: 88, INJ_MASK: 89, STEPS: 90,
   WORDS: 96,       // stride per machine (room to grow without re-layout)
 } as const;
 

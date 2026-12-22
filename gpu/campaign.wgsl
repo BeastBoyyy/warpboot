@@ -1,0 +1,116 @@
+// Fault-injection campaign passes, run between slices of the core (gpu/campaign.ts). One workgroup per machine.
+//   join   starts machines as copies of golden checkpoint k, each with its own fault
+//   check  compares every running machine with the golden run at the same step. A private page that equals the
+//          golden page again is given back and the machine points at the shared golden page instead, so a machine's
+//          memory is what differs from the golden run, not what it wrote. No difference left = converged.
+struct C {
+  n: u32, k: u32,              // machines in this pass; golden checkpoint, NONE past the end of the golden run
+  pages: u32, checkpoints: u32,
+  pool_base: u32, shared_pages: u32,
+  steps: u32,                  // steps every running machine must have done by now; fewer = asleep or stalled for good
+  last: u32,                   // 1: step limit reached, release everything
+  capacity: u32,
+}
+@group(0) @binding(0) var<storage, read_write> st: array<u32>;
+@group(0) @binding(1) var<storage, read> ram: array<u32>;
+@group(0) @binding(2) var<storage, read_write> io: array<u32>;
+@group(0) @binding(3) var<uniform> U: C;
+@group(0) @binding(4) var<storage, read_write> pmap: array<u32>;
+@group(0) @binding(5) var<storage, read_write> alloc: array<atomic<u32>>;
+@group(0) @binding(6) var<storage, read> order: array<u32>;   // [0..capacity) machine order, then joins: machine, step, target, mask
+@group(0) @binding(7) var<storage, read> gold: array<u32>;    // states[k], page maps[k], final IO
+@group(0) @binding(8) var<storage, read_write> res: array<u32>;  // 8 words per machine, in order
+
+const NONE: u32 = 0xffffffffu;
+var<workgroup> diff_state: atomic<u32>;
+var<workgroup> diff_tx: atomic<u32>;
+var<workgroup> diff_pages: atomic<u32>;
+var<workgroup> own_pages: atomic<u32>;
+
+fn gold_pmap(k: u32) -> u32 { return U.checkpoints * S_WORDS + k * U.pages; }
+fn gold_io() -> u32 { return U.checkpoints * (S_WORDS + U.pages); }
+fn page_at(e: u32, p: u32) -> u32 { return select(U.pool_base + ((e - 1u) << 10u), p << 10u, e == 0u); }
+fn release(e: u32) {
+  if (e <= U.shared_pages) { return; }
+  let t = atomicAdd(&alloc[1], 1u);
+  atomicStore(&alloc[4u + t % atomicLoad(&alloc[2])], e - 1u);
+}
+
+@compute @workgroup_size(64)
+fn join(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid: u32) {
+  let j = U.capacity + wid.x * 4u;
+  let m = order[j];
+  for (var i = lid; i < S_WORDS; i += 64u) {
+    var v = gold[U.k * S_WORDS + i];
+    switch (i) {
+      case S_RAM_BASE: { v = 0u; }
+      case S_IO_BASE: { v = m * IO_WORDS; }
+      case S_PMAP_BASE: { v = m * U.pages; }
+      case S_INJ_AT: { v = order[j + 1u]; }
+      case S_INJ_REG: { v = order[j + 2u]; }
+      case S_INJ_MASK: { v = order[j + 3u]; }
+      case S_STEPS: { v = U.steps; }
+      default: {}
+    }
+    st[m * S_WORDS + i] = v;
+  }
+  for (var i = lid; i < IO_WORDS; i += 64u) {
+    var v = gold[gold_io() + i];
+    if (i == IO_TX_HEAD) { v = gold[U.k * S_WORDS + S_TXH]; }
+    if (i == IO_RX_TAIL) { v = gold[U.k * S_WORDS + S_RXT]; }
+    io[m * IO_WORDS + i] = v;
+  }
+  for (var p = lid; p < U.pages; p += 64u) { pmap[m * U.pages + p] = gold[gold_pmap(U.k) + p]; }
+}
+
+@compute @workgroup_size(64)
+fn check(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid: u32) {
+  let m = order[wid.x];
+  let s = m * S_WORDS;
+  let ended = st[s + S_HALT] != 0u || st[s + S_STEPS] != U.steps || U.last != 0u;
+  if (ended || U.k == NONE) {
+    if (lid == 0u) { atomicStore(&diff_state, 1u); }
+  } else {
+    for (var i = lid; i < S_WORDS; i += 64u) {
+      let host = i == S_RAM_BASE || i == S_IO_BASE || i == S_PMAP_BASE || i == S_LAST_STEPS || (i >= S_INJ_AT && i <= S_STEPS);
+      if (!host && st[s + i] != gold[U.k * S_WORDS + i]) { atomicStore(&diff_state, 1u); }
+    }
+  }
+  // Console output so far against the golden output.
+  let txh = st[s + S_TXH];
+  if (txh > TX_BYTES || (ended && txh != gold[(U.checkpoints - 1u) * S_WORDS + S_TXH])) { atomicStore(&diff_tx, 1u); }
+  else {
+    for (var i = lid; i * 4u < txh; i += 64u) {
+      var d = io[m * IO_WORDS + IO_DATA + i] ^ gold[gold_io() + IO_DATA + i];
+      if (txh - i * 4u < 4u) { d &= (1u << ((txh & 3u) * 8u)) - 1u; }
+      if (d != 0u) { atomicStore(&diff_tx, 1u); }
+    }
+  }
+  for (var p = lid; p < U.pages; p += 64u) {
+    let at = m * U.pages + p;
+    let e = pmap[at];
+    if (ended) { release(e); pmap[at] = 0u; continue; }
+    if (U.k == NONE) { continue; }
+    let g = gold[gold_pmap(U.k) + p];
+    if (e == g) { continue; }
+    let a = page_at(e, p);
+    let b = page_at(g, p);
+    var same = true;
+    for (var i = 0u; i < 1024u; i++) { if (ram[a + i] != ram[b + i]) { same = false; break; } }
+    if (same) { release(e); pmap[at] = g; }
+    else { atomicAdd(&diff_pages, 1u); if (e > U.shared_pages) { atomicAdd(&own_pages, 1u); } }
+  }
+  workgroupBarrier();
+  if (lid != 0u) { return; }
+  var h = 0u;
+  if (ended) { h = 0x811c9dc5u; for (var i = 0u; i < S_RAM_BASE; i++) { h = (h ^ st[s + i]) * 0x01000193u; } }
+  let r = wid.x * 8u;
+  res[r] = atomicLoad(&diff_state) | (atomicLoad(&diff_tx) << 1u) | (select(0u, 1u, ended) << 2u);
+  res[r + 1u] = atomicLoad(&diff_pages);
+  res[r + 2u] = st[s + S_HALT];
+  res[r + 3u] = st[s + S_STEPS];
+  res[r + 4u] = st[s + S_PC];
+  res[r + 5u] = h;
+  res[r + 6u] = txh;
+  res[r + 7u] = atomicLoad(&own_pages);
+}

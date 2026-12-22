@@ -75,7 +75,7 @@ fn same(a: &[u32; WORDS], b: &[u32; WORDS]) -> bool { (0..WORDS).all(|i| matches
 
 fn campaign(a: &[String]) {
     let g = Golden::load(&a[0]);
-    let f = rd(&a[1]);                    // step, register (0..31 x, 32 pc), xor mask
+    let f = rd(&a[1]);                    // step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask
     let limit: u32 = a[3].parse().unwrap();
     let threads: usize = a[4].parse().unwrap();
     let early = a.get(5).map(|s| s != "noearly").unwrap_or(true);
@@ -85,7 +85,7 @@ fn campaign(a: &[String]) {
     let next = AtomicUsize::new(0);
     let steps = AtomicU64::new(0);
     let t0 = Instant::now();
-    let mut res: Vec<(usize, u32, u32, u32, Vec<u8>)> = std::thread::scope(|sc| {
+    let mut res: Vec<(usize, u32, u32, u32, Vec<u8>, u32, u32)> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..threads).map(|_| sc.spawn(|| {
             let mut m = Machine::new(g.states[0], g.io.clone(), g.base.clone());
             let mut cur = vec![0u32; g.pages];   // golden page now in RAM, MAX = modified
@@ -104,7 +104,8 @@ fn campaign(a: &[String]) {
                 m.io.copy_from_slice(&g.io); m.io[TX_HEAD] = m.s[TXH]; m.io[RX_TAIL] = m.s[RXT];
                 let r = at % g.c;
                 let mut done = m.run(r) as u64;
-                m.s[reg] ^= mask;
+                let (prv, pc) = (m.s[PRIV], m.s[PC]);   // where the fault hits
+                if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); }
                 let mut step = at;
                 let class;
                 loop {
@@ -119,7 +120,7 @@ fn campaign(a: &[String]) {
                     if step >= limit { class = 3; break; }
                 }
                 steps.fetch_add(done, Relaxed);
-                out.push((i, class, step, fnv(&m.s[..79]), if class >= 2 { tx(&m.io, m.s[TXH]) } else { vec![] }));
+                out.push((i, class, step, fnv(&m.s[..79]), if class >= 2 { tx(&m.io, m.s[TXH]) } else { vec![] }, prv, pc));
             }
             out
         })).collect();
@@ -129,7 +130,7 @@ fn campaign(a: &[String]) {
     res.sort_by_key(|r| r.0);
     let mut count = [0; 5];
     let mut w = vec![];
-    for r in &res { count[r.1 as usize] += 1; w.extend([r.1, r.2, r.3, r.4.len() as u32]); let mut b = r.4.clone(); while b.len() % 4 != 0 { b.push(0) } w.extend(b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap()))); }
+    for r in &res { count[r.1 as usize] += 1; w.extend([r.1, r.2, r.3, r.5, r.6, r.4.len() as u32]); let mut b = r.4.clone(); while b.len() % 4 != 0 { b.push(0) } w.extend(b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap()))); }
     wr(&a[2], &w);
     let s = steps.load(Relaxed);
     println!("campaign faults={n} threads={threads} early={early} seconds={secs:.2} steps={s} MIPS={:.0} faults_per_s={:.1} vanished={} same_output={} diff_output={} limit={} other={}", s as f64 / secs / 1e6, n as f64 / secs, count[0], count[1], count[2], count[3], count[4]);

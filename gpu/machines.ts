@@ -9,17 +9,18 @@ import { HASH_CHUNK, fnvWords } from '../ref/hash.ts';
 import { readBuffer } from './device.ts';
 import type { Machine } from '../ref/machine.ts';
 
-async function compile(device: GPUDevice, code: string, entryPoint: string): Promise<GPUComputePipeline> {
+export async function compile(device: GPUDevice, code: string, entryPoint: string, constants?: Record<string, number>): Promise<GPUComputePipeline> {
   const module = device.createShaderModule({ code: wgslConsts() + code });
   const info = await module.getCompilationInfo();
   const errors = info.messages.filter((m) => m.type === 'error');
   if (errors.length) throw new Error('WGSL: ' + errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
-  return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
+  return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint, constants } });
 }
 
 export interface GpuOptions {
   poolPages?: number;                // copy-on-write pool size in 4 KiB pages (0: no COW)
   pmapWords?: number;                // total page-map entries (all machines)
+  campaign?: { sharedPages: number }; // fault-injection campaign: the first pool pages are shared, read-only
   patch?: (wgsl: string) => string;  // rewrite the core's WGSL (used to plant bugs for the harness self-test)
 }
 
@@ -33,6 +34,8 @@ export class GpuMachines {
   readonly io: GPUBuffer;
   readonly pmap: GPUBuffer;
   readonly alloc: GPUBuffer;
+  readonly order: GPUBuffer;         // campaign only: which machine each invocation runs
+  private cowEnd: number;
   private params: GPUBuffer;
   private pipeline!: GPUComputePipeline;
   private bind!: GPUBindGroup;
@@ -48,17 +51,20 @@ export class GpuMachines {
     this.ram = device.createBuffer({ size: (baseWords + this.poolPages * 1024) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.io = device.createBuffer({ size: count * IO_WORDS * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.pmap = device.createBuffer({ size: Math.max(1, o.pmapWords ?? 0) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-    this.alloc = device.createBuffer({ size: 16, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-    this.params = device.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST });
+    const shared = o.campaign?.sharedPages ?? 0;
+    this.cowEnd = baseWords + shared * 1024;
+    this.order = device.createBuffer({ size: (o.campaign ? count * 5 : 1) * 4, usage: U.STORAGE | U.COPY_DST });
+    this.alloc = device.createBuffer({ size: 16 + (o.campaign ? (this.poolPages - shared) * 4 : 0), usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    this.params = device.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
   }
 
   static async create(device: GPUDevice, count: number, baseWords: number, o: GpuOptions = {}): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, baseWords, o);
     const src = wgslPrivateState() + core;
-    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run');
+    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run', { CAMPAIGN: o.campaign ? 1 : 0 });
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
-      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc, g.order].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     return g;
   }
@@ -96,15 +102,15 @@ export class GpuMachines {
   writeRam(wordOffset: number, data: Uint32Array) { this.device.queue.writeBuffer(this.ram, wordOffset * 4, data); }
   writeIo(machine: number, data: Uint32Array) { this.device.queue.writeBuffer(this.io, machine * IO_WORDS * 4, data); }
 
-  /** Queue `dispatches` passes of up to `budget` steps per machine. */
-  run(budget: number, dispatches = 1) {
-    this.device.queue.writeBuffer(this.params, 0, new Uint32Array([budget, this.count, this.baseWords, this.poolPages]));
+  /** Queue `dispatches` passes of up to `budget` steps per machine (campaign: the first `count` of `order`). */
+  run(budget: number, dispatches = 1, count = this.count) {
+    this.device.queue.writeBuffer(this.params, 0, new Uint32Array([budget, count, this.baseWords, this.poolPages, this.cowEnd]));
     const enc = this.device.createCommandEncoder();
     for (let i = 0; i < dispatches; i++) {
       const pass = enc.beginComputePass();
       pass.setPipeline(this.pipeline);
       pass.setBindGroup(0, this.bind);
-      pass.dispatchWorkgroups(Math.ceil(this.count / 64));
+      pass.dispatchWorkgroups(Math.ceil(count / 64));
       pass.end();
     }
     this.device.queue.submit([enc.finish()]);

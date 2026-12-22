@@ -3,14 +3,16 @@
 // prepended by the host from ref/layout.ts, together with one private variable per state word (s_*), the
 // register file X and load_state/save_state: a dispatch works on private copies, not on the storage buffer.
 
-struct Params { budget: u32, count: u32, pool_base: u32, pool_pages: u32 }
+struct Params { budget: u32, count: u32, pool_base: u32, pool_pages: u32, cow_end: u32 }  // RAM below cow_end is shared: copied on write
+override CAMPAIGN: bool = false;  // fault-injection campaign (gpu/campaign.ts): recycled pages, machine order, one bit flip
 
 @group(0) @binding(0) var<storage, read_write> st: array<u32>;
 @group(0) @binding(1) var<storage, read_write> ram: array<u32>;
 @group(0) @binding(2) var<storage, read_write> io: array<u32>;
 @group(0) @binding(3) var<uniform> P: Params;
 @group(0) @binding(4) var<storage, read_write> pmap: array<u32>;          // per machine: page -> pool page + 1, 0 = base page
-@group(0) @binding(5) var<storage, read_write> alloc: array<atomic<u32>>; // [0] = pool pages handed out
+@group(0) @binding(5) var<storage, read_write> alloc: array<atomic<u32>>; // [0] = pool pages handed out; CAMPAIGN: a ring of free pages, [0] taken, [1] added, [2] size, [4..] pages
+@group(0) @binding(6) var<storage, read> order: array<u32>;               // CAMPAIGN: invocation -> machine
 
 const MS_SIE: u32 = 2u; const MS_MIE: u32 = 8u; const MS_SPIE: u32 = 32u; const MS_MPIE: u32 = 128u; const MS_SPP: u32 = 256u;
 const MS_MPP: u32 = 6144u; const MS_MPRV: u32 = 131072u; const MS_SUM: u32 = 262144u; const MS_MXR: u32 = 524288u;
@@ -119,12 +121,15 @@ fn ram_wr(off: u32, w: u32) {
   let pg = off >> 12u;
   for (var k = 0u; k < 2u; k++) { if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; FC_PAGE = NONE; } }
   var i = ram_index(off);
-  if (s_PMAP_BASE != NONE && i < P.pool_base) {
+  if (s_PMAP_BASE != NONE && i < P.cow_end) {
     if (ram[i] == w) { return; }  // silent store: nothing to copy
     FC_PAGE = NONE;
-    let k = atomicAdd(&alloc[0], 1u);
-    if (k >= P.pool_pages) { s_HALT = HALT_OOM; return; }
-    let src = RB + ((off >> 12u) << 10u);
+    var k = atomicAdd(&alloc[0], 1u);
+    if (CAMPAIGN) {
+      if (k >= atomicLoad(&alloc[1])) { atomicSub(&alloc[0], 1u); s_HALT = HALT_OOM; return; }
+      k = atomicLoad(&alloc[4u + k % atomicLoad(&alloc[2])]);
+    } else if (k >= P.pool_pages) { s_HALT = HALT_OOM; return; }
+    let src = i & ~1023u;
     let dst = P.pool_base + (k << 10u);
     for (var j = 0u; j < 1024u; j++) { ram[dst + j] = ram[src + j]; }
     pmap[s_PMAP_BASE + (off >> 12u)] = k + 1u;
@@ -768,11 +773,18 @@ fn exec() -> bool {
   return true;
 }
 
+fn inject() {
+  if (s_INJ_REG < 32u) { let r = s_INJ_REG * 64u + LID; XW[r] = XW[r] ^ s_INJ_MASK; }
+  else if (s_INJ_REG == 32u) { s_PC = s_PC ^ s_INJ_MASK; }
+  else { let off = (s_INJ_REG - 64u) << 2u; ram_wr(off, ram_rd(off) ^ s_INJ_MASK); }
+}
+
 @compute @workgroup_size(64)
 fn run(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) lidx: u32) {
   LID = lidx;
-  let m = gid.x;
-  if (m >= P.count) { return; }
+  if (gid.x >= P.count) { return; }
+  var m = gid.x;
+  if (CAMPAIGN) { m = order[m]; }
   load_state(m * S_WORDS);
   TLB[0].lvl = 2u; TLB[1].lvl = 2u; FC_PAGE = NONE;
   RB = s_RAM_BASE;
@@ -783,6 +795,7 @@ fn run(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_inde
     let tip_bit = select(0x80u, 0x20u, (s_FLAGS & F_SBI) != 0u);
     loop {
       if (n >= P.budget || s_HALT != 0u) { break; }
+      if (CAMPAIGN) { if (n + s_STEPS == s_INJ_AT) { inject(); if (s_HALT != 0u) { break; } } }
       let chi = s_CYCLE_HI; let khi = s_MTIMECMP_HI;
       let tip = chi > khi || (chi == khi && s_CYCLE_LO >= s_MTIMECMP_LO);
       s_MIP = select(s_MIP & ~tip_bit, s_MIP | tip_bit, tip);
@@ -804,6 +817,7 @@ fn run(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_inde
     }
   }
   s_LAST_STEPS = n;
+  if (CAMPAIGN) { s_STEPS = s_STEPS + n; }
   s_TXH = io[IOB + IO_TX_HEAD];
   s_RXT = io[IOB + IO_RX_TAIL];
   save_state(m * S_WORDS);

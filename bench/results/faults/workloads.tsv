@@ -1,0 +1,11 @@
+name	program	golden_steps	checkpoints	changed_pages
+digits	int8 neural network, 60 handwritten digits (UCI)	5434985	110	2007
+gzip	gzip and gunzip, 16 KB of a novel	13034209	262	6062
+sha256	sha256sum, 48 KB of a novel	7103420	144	2459
+words	word frequencies (tr, sort, uniq), 2 KB of a novel	21216963	426	7720
+awk	awk per-class statistics, 20 digit records (UCI)	16697128	335	5257
+picojpeg	Embench picojpeg	5176847	105	1842
+qrduino	Embench qrduino	5379415	109	1922
+wikisort	Embench wikisort	3459983	71	1633
+aes	Embench nettle-aes	6018265	122	1977
+slre	Embench slre	5598754	113	1869
