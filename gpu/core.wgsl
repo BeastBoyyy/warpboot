@@ -637,7 +637,7 @@ fn exec() -> bool {
   let npc = select(pc + 4u, t, jump);
   v = select(v, select(pc, 0u, is_lui) + immu, is_lui || is_auipc);
   v = select(v, pc + 4u, is_jal || is_jalr);
-  hot = hot || is_lui || is_auipc || ((is_jal || is_jalr || is_br) && (npc & 3u) == 0u) || (op == 0x0fu && f3 <= 1u);
+  hot = hot || is_lui || is_auipc || ((is_jal || is_jalr || is_br) && (!jump || (t & 3u) == 0u)) || (op == 0x0fu && f3 <= 1u);
 
   // aligned loads and stores that hit the TLB
   let is_st = op == 0x23u && f3 <= 2u;
