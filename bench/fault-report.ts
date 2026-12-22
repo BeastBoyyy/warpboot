@@ -161,7 +161,7 @@ mkdirSync('paper/gen', { recursive: true });
   const m: Record<string, string> = {
     RegMin: x(Math.min(...by('reg').map((s) => s.x))), RegMax: x(Math.max(...by('reg').map((s) => s.x))), RegAll: x(all('reg')),
     MemMin: x(Math.min(...by('mem').map((s) => s.x))), MemMax: x(Math.max(...by('mem').map((s) => s.x))), MemAll: x(all('mem')),
-    TotalChecked: num(hyb.reduce((a, r) => a + +r.simulated, 0)), TotalBad: num(hyb.reduce((a, r) => a + +r.mismatches, 0)), Runs: String(speed[0].runs),
+    TotalChecked: num(hyb.reduce((a, r) => a + +r.simulated, 0)), DistinctFaults: num(speed.reduce((a, s) => a + +runs.find((r) => r.kind === s.kind && r.workload === s.name)!.simulated, 0)), TotalBad: num(hyb.reduce((a, r) => a + +r.mismatches, 0)), Runs: String(speed[0].runs),
     cpuMips: num(Math.round(median(cpu.map((r) => +r.steps_cpu / +r.seconds / 1e6)))), goldenMin: Math.min(...golden).toFixed(1), goldenMax: Math.max(...golden).toFixed(1),
     RegSamples: num(+runs.find((r) => r.kind === 'reg')!.samples), MemSamples: num(+runs.find((r) => r.kind === 'mem')!.samples),
     ...Object.fromEntries((['reg', 'mem'] as const).flatMap((k) => CATS.map((c) => [`${k === 'reg' ? 'Reg' : 'Mem'}Out${c[0].toUpperCase()}${c.slice(1)}`, share(k, [c])]))),

@@ -10,3 +10,5 @@
 2026-12-22T06:22:57.729Z	@build/core-v1.wgsl	seconds=17.38	instret=46705458	MIPS=2.69	prompt=true
 2026-12-22T06:23:16.709Z	base	seconds=18.79	instret=46723358	MIPS=2.49	prompt=true
 2026-12-22T06:23:34.041Z	@build/core-v1.wgsl	seconds=17.13	instret=46771234	MIPS=2.73	prompt=true
+2026-12-22T07:51:44.566Z	base	seconds=18.95	instret=46768062	MIPS=2.47	prompt=true
+2026-12-22T07:52:03.457Z	base	seconds=18.69	instret=46729854	MIPS=2.50	prompt=true
