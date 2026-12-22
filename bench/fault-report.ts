@@ -49,6 +49,8 @@ const speed: Speed[] = [];
 for (const kind of ['reg', 'mem']) for (const name of names) {
   const r = runs.filter((x) => x.kind === kind && x.workload === name), c = r.filter((x) => x.engine === 'cpu'), g = r.filter((x) => x.engine === 'cpu+gpu');
   if (!g.length) continue;
+  // Repeats of the same work must take the same time; if not, something else had the computer and the runs do not count.
+  for (const e of [c, g]) { const s = e.map((x) => +x.seconds), spread = Math.max(...s) / Math.min(...s); if (spread > 1.12) throw new Error(`${name} ${kind} ${e[0].engine}: times ${s.join(', ')} s differ too much; run it again`); }
   const ratio = c.map((x, i) => +x.seconds / +g[i].seconds), steps = +c[0].steps_cpu;
   speed.push({ name, kind, cpu: median(c.map((x) => +x.seconds)), hyb: median(g.map((x) => +x.seconds)), x: median(ratio), lo: Math.min(...ratio), hi: Math.max(...ratio), share: +g[0].steps_gpu / steps, back: (+g[0].steps_cpu + +g[0].steps_gpu) / steps - 1, bad: g.reduce((a, x) => a + +x.mismatches, 0), runs: g.length });
 }

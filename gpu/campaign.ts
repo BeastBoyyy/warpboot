@@ -6,15 +6,18 @@
 // at the same moment, which is what a GPU needs. Outcomes are the ones native/ computes.
 import src from './campaign.wgsl?raw';
 import { S, IO, IO_WORDS, TX_BYTES } from '../ref/layout.ts';
+import type { Golden } from '../ref/golden.ts';
+import type { Outcome } from '../ref/outcome.ts';
 import { GpuMachines, compile } from './machines.ts';
+
+export type { Golden, Outcome };
 
 export const VANISHED = 0, SAME_OUTPUT = 1, DIFF_OUTPUT = 2, LIMIT = 3, STUCK = 4, IDLE = 5, LOOP = 6;
 /** A slice is asleep when guest time ran this many times faster than steps (WFI jumps to the next timer tick). */
 const IDLE_FACTOR = 25;
 const OOM = 0x4f4f4d, SHUTDOWN = 0x5555, HALT_LOOP = 0x4c4f4f50;
 
-/** Golden run written by `warpboot-native record`. */
-export interface Golden { c: number; total: number; pages: number; k: number; states: Uint32Array; pmaps: Uint32Array; io: Uint32Array; pool: Uint32Array; base: Uint32Array }
+/** Reads a golden run file (`warpboot-native record`). */
 export function parseGolden(w: Uint32Array): Golden {
   if (w[0] !== 0x31474257) throw new Error('not a golden run file');
   const [, pages, c, k, total, np] = w;
@@ -36,7 +39,6 @@ function pagesNeeded(g: Golden): number[] {
   }
   return need;
 }
-export interface Outcome { cls: number; step: number; hash: number; out: string }
 /** One slice: machines running, how many are off the golden control flow, private pages, steps done, time. */
 export interface Slice { active: number; strayed: number; ownPages: number; steps: number; ms: number }
 /** Where faults come from: called before every slice with the free slots, the faults decided since the last call and the
@@ -52,6 +54,8 @@ export interface CampaignOptions {
   evict?: boolean;           // machines that left the golden control flow leave the GPU; the source gets them back (default false)
   source?: Source;           // default: the given faults, longest runs first
   ready?: () => Promise<void>;   // called when everything is compiled and uploaded
+  /** After every slice: the machines still running, the outcomes so far (sparse, by fault), the slice. */
+  onSlice?: (running: readonly { id: number; stray: boolean }[], outcomes: readonly Outcome[], slice: Slice) => void;
   log?: number;              // print progress every `log` slices
 }
 
@@ -166,6 +170,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
     active = keep;
     totalSteps += steps;
     slices.push({ active: n, strayed, ownPages, steps, ms: performance.now() - t });
+    o.onSlice?.(active, outcomes, slices[slices.length - 1]);
     if (o.log && slices.length % o.log === 0) console.log(`campaign: ${((performance.now() - t0) / 1000).toFixed(1)}s slice ${slices.length} machines ${n} strayed ${strayed} own pages ${ownPages} ${(performance.now() - t).toFixed(0)}ms ${(steps / (performance.now() - t) / 1e3).toFixed(0)} M steps/s`);
   }
   const seconds = (performance.now() - t0) / 1000;

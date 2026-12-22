@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { openPage } from '../tests/browser.ts';
 import { WORKLOADS } from './workloads.ts';
-import { goldenHead, registerFaults, memoryFaults, prune, nativeCampaign, hybridCampaign, mismatches, category } from './faultlib.ts';
+import { goldenHead, registerFaults, memoryFaults, prune, nativeCampaign, hybridCampaign, mismatches, category, fullSpeed } from './faultlib.ts';
 
 const names = !process.argv[2] || process.argv[2] === 'all' ? Object.keys(WORKLOADS) : process.argv[2].split(',');
 const kind = process.argv[3] ?? 'reg', n = Number(process.argv[4] ?? (kind === 'reg' ? 16384 : 1_000_000)), repeats = Number(process.argv[5] ?? 3), threads = 16, seed = 1;
@@ -18,6 +18,7 @@ for (const name of names) {
   for (let i = 0; i < repeats; i++) {
     const nat = nativeCampaign(name, faults, limit, threads);
     const { browser, page } = await openPage({ quiet: true });
+    fullSpeed();
     const hyb = await hybridCampaign(page, name, faults, { capacity: 14000, limit, threads });
     await browser.close();
     const bad = mismatches(hyb.outcomes, nat.outcomes).length, now = new Date().toISOString();

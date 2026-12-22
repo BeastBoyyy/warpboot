@@ -6,6 +6,11 @@ import type { Page } from '@playwright/test';
 import type { Fault, Outcome, Slice, CampaignOptions } from '../gpu/campaign.ts';
 import { NATIVE } from './workloads.ts';
 
+/** Keeps Windows from slowing down this process and the browser while no window of theirs is visible. */
+export function fullSpeed(): void {
+  if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'bench/full-speed.ps1', 'chrome-headless-shell', 'node'], { stdio: 'ignore' });
+}
+
 export function rng(seed: number): () => number { // mulberry32, 0 <= x < 1
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -159,22 +164,4 @@ export function mismatches(a: Outcome[], b: Outcome[]): number[] {
   return bad;
 }
 
-/**
- * What the fault did, seen from outside the machine:
- *   vanished  the machine became identical to the golden run
- *   masked    output identical, internal state differed to the end
- *   sdc       ran to the end, no error reported, wrong output (silent data corruption)
- *   crash     the program was killed or reported an error
- *   kernel    the kernel reported a bug (oops, BUG, panic)
- *   hang      no end within twice the golden run, a proven endless trap loop, or asleep for good
- */
-export type Category = 'vanished' | 'masked' | 'sdc' | 'crash' | 'kernel' | 'hang';
-export function category(o: Outcome): Category {
-  if (o.cls === 0) return 'vanished';
-  if (o.cls === 1) return 'masked';
-  if (/Oops|BUG|Kernel panic|Unable to handle|Internal error|end trace|WARNING:|INFO: |Bad page/.test(o.out)) return 'kernel';
-  const failed = /Segmentation fault|Illegal instruction|Bus error|Aborted|Trace\/breakpoint|Killed|not found|error|can't|exit [1-9]|result WRONG|Terminated/i.test(o.out);
-  if (failed) return 'crash';
-  if (o.cls === 2) return 'sdc';
-  return 'hang';
-}
+export { category, type Category } from '../ref/outcome.ts';

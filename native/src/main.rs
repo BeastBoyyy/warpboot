@@ -290,7 +290,23 @@ fn prep(a: &[String]) {
     println!("prompt after {steps} steps");
 }
 
+/// Windows slows down programs whose window nobody sees, 3.5x in our runs. Opt out, or timings depend on what is on screen.
+#[cfg(windows)]
+fn full_speed() {
+    #[repr(C)]
+    struct State { version: u32, control: u32, state: u32 }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn SetProcessInformation(process: isize, kind: i32, state: *const State, size: u32) -> i32;
+    }
+    unsafe { SetProcessInformation(GetCurrentProcess(), 4, &State { version: 1, control: 1, state: 0 }, 12); }
+}
+#[cfg(not(windows))]
+fn full_speed() {}
+
 fn main() {
+    full_speed();
     let a: Vec<String> = std::env::args().skip(1).collect();
     match a[0].as_str() {
         "hash" => {

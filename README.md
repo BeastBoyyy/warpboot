@@ -47,11 +47,12 @@ Other pages:
 - `?wall=1024&snapshot=./booted.snap`: 1,024 Linux machines cloned from a booted snapshot; click a cell to talk
   to that machine, press F2 to type to all of them.
 - `?wall=1024&elf=./warpmark-loop.elf&ram=1`: 1,024 bare-metal machines running our benchmark.
+- `faults.html`: the **fault lab**. A thousand copies of one Linux computer, each with one flipped bit, on your GPU;
+  click a square to see what its flip did.
 - `harness.html?plant=mulhu`: the differential harness catching a planted bug.
 - `?elf=./hello.elf&ram=1`: bare metal, no kernel needed.
 
-A hosted copy (GitHub Pages) is prepared in `.github/workflows/pages.yml`; it goes live when the repository is
-made public.
+@@HOSTED@@
 
 Tests: `npx playwright install chromium`, then `npm test` (GPU tests open headless Chromium on the real GPU).
 Building the guest from source (Buildroot + Linux, ~1 h on a GitHub runner): `kernel/build.sh` (Linux host) or
@@ -236,7 +237,13 @@ Read these before the numbers.
 - **Snapshots are tied to the core.** A snapshot records raw state words; it restores only into a build with
   the same state layout.
 - **Guest build host.** The kernel and userland were built only on GitHub Actions (ubuntu-24.04, ~1 h).
-- **No hosted demo yet.** The GitHub Pages build is prepared but deployed only once the repository is public.
+- **Fault injection: modest speedups, one laptop.** The GPU helps only with latent faults; programs whose faults mostly
+  stray gain little, and a GPU alone is slower than the CPU. The baseline is our own interpreter on 16 threads;
+  a binary translator would be faster. Programs are small (up to 21 M steps), faults are single bit flips in registers, the program
+  counter and RAM, and caches and pipelines are not modelled. A machine that sleeps through two intervals counts
+  as hung, which can be wrong for a program that would have woken up later (1 of 8,192 in a check on `sha256`).
+- **The core is tuned for mixed code.** It runs machines that sit at different instructions about 1.7x faster than the core of
+  v1.0.0, and machines in step, or a single one, 9-25% slower ([numbers](bench/results/optimizations.md)).
 
 ## Roadmap
 
@@ -247,7 +254,7 @@ Read these before the numbers.
 - Several harts per machine, one per lane of a workgroup (SMP Linux).
 - Run the riscv-arch-test suite; measure on AMD, Intel and Apple GPUs and in Firefox and Safari as their
   WebGPU support lands.
-- Deploy the hosted demo (GitHub Pages) when the repository goes public.
+- Fault injection: other GPUs and desktop CPUs, longer programs, multi-bit upsets, and a binary translator as the CPU half.
 
 ## Prior work and credits
 
@@ -262,7 +269,12 @@ queries and dates, is in [docs/prior-art.md](docs/prior-art.md).
 - **Vertigo** (2026) runs one SMP Linux machine with thousands of harts on CUDA.
 - **mini-rv32ima** (cnlohr), **TinyEMU / JSLinux** (Bellard), **riscv-rust** (takahirox) are CPU emulators that showed
   how small a Linux-capable RISC-V machine can be.
+- **GPUOS** (2026) runs NOMMU Linux machines on an Intel GPU through OpenCL.
 - We did not find another CPU emulator in WebGPU/WGSL compute shaders (search of 2026-12-21).
+- Fault injection: early stops, pruning and checkpoints are known techniques (GangES, Relyzer, FAIL*, and others), and that a
+  faulty copy is nearly identical to the good one has been used for circuits since Ulrich and Baker (1974). We did not find
+  a campaign whose faulty *computers* run on a GPU (33 searches on 2026-12-21 and 22; Google Scholar and Semantic Scholar could
+  not be searched).
 
 Third-party components and their licences: [THIRD_PARTY.md](THIRD_PARTY.md). Tests use
 [riscv-tests](https://github.com/riscv-software-src/riscv-tests) (BSD-3-Clause). The guest is built with
@@ -277,5 +289,6 @@ release.
 
 ## How to cite
 
-See [CITATION.cff](CITATION.cff) (GitHub shows a "Cite this repository" button). The technical report is
+See [CITATION.cff](CITATION.cff) (GitHub shows a "Cite this repository" button). The paper on fault injection is
+[paper/warpboot.pdf](paper/warpboot.pdf) (not peer-reviewed); the technical report on the emulator is
 [docs/technical-report.md](docs/technical-report.md).
