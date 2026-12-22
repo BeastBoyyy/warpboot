@@ -16,8 +16,7 @@ export class Runner {
   autotune = true;                    // off: fixed budget, so a run is a pure function of its input schedule
   pipeline = false;                   // on: the next batch is queued before this one's state is read back
   private inflight: Promise<Uint32Array> | null = null;
-  private current: Promise<void> = Promise.resolve();   // the frame in progress
-  private held: Promise<void> | null = null;           // set while hold() runs
+  private last: Promise<unknown> = Promise.resolve();   // the frame or hold() queued last; they run one at a time, in order
   readonly input: number[][];
   onOutput?: (machine: number, bytes: Uint8Array) => void;
   lastFrameMs = 0;
@@ -48,19 +47,15 @@ export class Runner {
   }
 
   /** Run `fn` with no frame in progress and nothing queued on the GPU (e.g. to take a consistent snapshot). */
-  async hold<T>(fn: () => Promise<T>): Promise<T> {
-    let release!: () => void;
-    const prev = this.held;
-    this.held = new Promise((r) => { release = r; });
-    await prev;
-    await this.current;
-    if (this.inflight) await this.inflight;
-    try { return await fn(); } finally { release(); }
+  hold<T>(fn: () => Promise<T>): Promise<T> {
+    return this.next(async () => { await this.inflight; return fn(); });
   }
 
-  frame(): Promise<void> {
-    const p = (async () => { while (this.held) { const h = this.held; await h; if (this.held === h) this.held = null; } await this.step(); })();
-    this.current = p.catch(() => {});
+  frame(): Promise<void> { return this.next(() => this.step()); }
+
+  private next<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.last.then(fn);
+    this.last = p.catch(() => {});
     return p;
   }
 
