@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "paths": { "/*": ["./*"] }
   },
-  "include": ["ref", "gpu", "web", "tests", "bench"]
+  "include": ["ref", "gpu", "web", "tests", "bench", "native"]
 }

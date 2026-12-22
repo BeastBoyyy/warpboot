@@ -93,6 +93,30 @@ keep a GPU in step (17-28% of full speed, we expected 50%), and flips during ker
 - How it works and how to reproduce it: [docs/fault-study.md](docs/fault-study.md). All tables: [summary](bench/results/faults/summary.md).
 - Paper: [paper/warpboot.pdf](paper/warpboot.pdf). What was known before, and what we did not find: [docs/prior-art.md](docs/prior-art.md).
 
+## Use a machine from a program
+
+A script, or an agent, can run commands in the Linux guest, save the whole machine, and continue from the saved state as often as
+it likes. This runs on the native CPU interpreter, not on the GPU (`cargo build --release` in `native/`, then Node):
+
+```ts
+import { Session } from './native/session.ts';
+
+const s = await Session.boot({ files: [{ path: 'log', data: 'ok\nERROR disk\nok\n' }] });
+await s.exec(0, 'cd /tmp && grep ERROR /log > found');
+const before = await s.snapshot(0);
+
+// Two different next steps from exactly the same state, side by side.
+const a = await s.fork(before), b = await s.fork(before);
+const [x, y] = await Promise.all([s.exec(a, 'wc -l < found'), s.exec(b, 'rm found; cat found')]);
+console.log(x.code, x.out, y.code, y.out);  // 0 "1", 1 "cat: can't open 'found': ..."
+s.end();
+```
+
+The same commands from the same snapshot give the same output, the same step count and the same machine, bit for bit
+(`tests/session.test.ts`), so a different result comes from a different command. A sleeping guest skips
+ahead, so `sleep 600` does not take ten minutes. A fork copies only the pages that differ. The guest has BusyBox and no network. A command is root in its machine and could fake its own exit code, so check a result with
+a command of your own.
+
 ## How it works
 
 One compute dispatch runs every machine for up to a budget of steps. The page reads back the state buffer,

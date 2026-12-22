@@ -6,8 +6,10 @@
 //   campaign <golden.bin> <faults.bin> <out.bin> <limit> <threads> [noearly]   fault-injection campaign
 //   serve    <golden.bin> <faults.bin> <out.bin> <limit> <threads>             the CPU half of a CPU + GPU campaign
 //   prune    <golden.bin> <faults.bin> <out.bin>      exact def/use pruning: when is each flipped bit first read?
+//   session  <machine.bin>                            machines for a program to use: run commands, snapshot, fork (session.rs)
 // Files are little-endian u32 words. machines.bin: "WBM1", count, ramWords, then per machine: state, IO, RAM.
 mod machine;
+mod session;
 use machine::*;
 use std::sync::{atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed}, Condvar, Mutex};
 use std::time::Instant;
@@ -268,21 +270,35 @@ fn prune(a: &[String]) {
     println!("prune seconds={:.2}", t0.elapsed().as_secs_f64());
 }
 
+/// Moves the console output so far to `out`.
+fn drain(m: &mut Machine, out: &mut Vec<u8>) {
+    while m.io[TX_TAIL] != m.io[TX_HEAD] { let p = m.io[TX_TAIL] & (TX_BYTES - 1); out.push((m.io[DATA + (p >> 2) as usize] >> ((p & 3) * 8)) as u8); m.io[TX_TAIL] = m.io[TX_TAIL].wrapping_add(1); }
+}
+/// Types as many of `bytes` as fit; returns how many.
+fn push_rx(m: &mut Machine, bytes: &[u8]) -> usize {
+    let n = bytes.len().min((RX_BYTES - m.io[RX_HEAD].wrapping_sub(m.io[RX_TAIL])) as usize);
+    for &b in &bytes[..n] { let p = m.io[RX_HEAD] & (RX_BYTES - 1); let w = DATA + ((TX_BYTES + p) >> 2) as usize; let sh = (p & 3) * 8; m.io[w] = (m.io[w] & !(0xff << sh)) | (b as u32) << sh; m.io[RX_HEAD] = m.io[RX_HEAD].wrapping_add(1); }
+    n
+}
+/// Boots to the shell prompt; returns the steps.
+fn to_prompt(m: &mut Machine) -> u64 {
+    let (mut out, mut steps) = (vec![], 0u64);
+    while !out.windows(2).any(|w| w == b"# ") {
+        let n = m.run(100_000);
+        steps += n as u64;
+        drain(m, &mut out);
+        if n == 0 || steps > 300_000_000 { panic!("no shell prompt after {steps} steps:\n{}", String::from_utf8_lossy(&out)); }
+    }
+    steps
+}
+
 /// Boot to the shell prompt, drain the console, type a line: the start state of a workload's golden run.
 fn prep(a: &[String]) {
     let mut m = machines(&a[0]).remove(0);
-    let mut out = String::new();
-    let mut steps = 0u64;
-    while !out.contains("# ") {
-        let n = m.run(100_000);
-        steps += n as u64;
-        for i in m.io[TX_TAIL]..m.io[TX_HEAD] { let p = i & (TX_BYTES - 1); out.push((m.io[DATA + (p >> 2) as usize] >> ((p & 3) * 8)) as u8 as char); }
-        m.io[TX_TAIL] = m.io[TX_HEAD];
-        if n == 0 || steps > 300_000_000 { panic!("no shell prompt after {steps} steps:\n{out}"); }
-    }
+    let steps = to_prompt(&mut m);
     // Reset the drained rings to position 0, so a run's console output is one linear block.
     for i in [TX_HEAD, TX_TAIL, RX_HEAD, RX_TAIL] { m.io[i] = 0; }
-    for (i, b) in a[2].bytes().chain([10]).enumerate() { let w = DATA + TX_BYTES as usize / 4 + i / 4; let sh = (i & 3) * 8; m.io[w] = (m.io[w] & !(0xff << sh)) | (b as u32) << sh; m.io[RX_HEAD] += 1; }
+    push_rx(&mut m, format!("{}\n", a[2]).as_bytes());
     m.run(0);
     let mut w = vec![0x314d_4257, 1, m.ram.len() as u32];
     w.extend_from_slice(&m.s); w.extend_from_slice(&m.io); w.extend_from_slice(&m.ram);
@@ -325,6 +341,7 @@ fn main() {
         "campaign" => campaign(&a[1..]),
         "serve" => serve(&a[1..]),
         "prune" => prune(&a[1..]),
+        "session" => session::session(&a[1..]),
         c => panic!("unknown command {c}"),
     }
 }
