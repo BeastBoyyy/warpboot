@@ -54,6 +54,7 @@ fn record(a: &[String]) {
         m.dirty.fill(false); m.flush();
         let n = m.run(c);
         total += n;
+        if m.s[CYCLE].wrapping_sub(states[states.len() - WORDS + CYCLE]) > 25 * c { println!("note: golden run asleep before step {total}"); }
         for p in 0..pages { if m.dirty[p] {
             let now = &m.ram[p * PW..(p + 1) * PW];
             let old = match cur[p] { 0 => &base[p * PW..(p + 1) * PW], e => &pool[(e as usize - 1) * PW..e as usize * PW] };
@@ -88,6 +89,7 @@ fn campaign(a: &[String]) {
     let mut res: Vec<(usize, u32, u32, u32, Vec<u8>, u32, u32)> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..threads).map(|_| sc.spawn(|| {
             let mut m = Machine::new(g.states[0], g.io.clone(), g.base.clone());
+            m.campaign = early;
             let mut cur = vec![0u32; g.pages];   // golden page now in RAM, MAX = modified
             let mut out = vec![];
             loop {
@@ -108,13 +110,19 @@ fn campaign(a: &[String]) {
                 if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); }
                 let mut step = at;
                 let class;
+                let (mut idle, mut ck) = (0, g.states[k][CYCLE]);
                 loop {
                     let want = g.c - step % g.c;
                     let did = m.run(want);
                     done += did as u64; step += did; 
                     if m.s[HALT] == HALT_SHUTDOWN { class = if tx(&m.io, m.s[TXH]) == gold { 1 } else { 2 }; break; }
+                    if m.s[HALT] == HALT_LOOP { class = 6; break; }
                     if m.s[HALT] != 0 || did < want { class = 4; break; }
                     k += 1;
+                    // Asleep for two whole slices: every process waits, and no more input will come. The run is over.
+                    idle = if m.s[CYCLE].wrapping_sub(ck) > 25 * g.c { idle + 1 } else { 0 };
+                    ck = m.s[CYCLE];
+                    if early && idle >= 2 { class = 5; break; }
                     if early && k <= last && same(&m.s, &g.states[k]) && tx(&m.io, m.s[TXH]) == gold[..m.s[TXH] as usize]
                         && (0..g.pages).all(|p| (!m.dirty[p] && cur[p] == g.pmaps[k * g.pages + p]) || m.ram[p * PW..(p + 1) * PW] == *g.page(k, p)) { class = 0; break; }
                     if step >= limit { class = 3; break; }
@@ -128,12 +136,12 @@ fn campaign(a: &[String]) {
     });
     let secs = t0.elapsed().as_secs_f64();
     res.sort_by_key(|r| r.0);
-    let mut count = [0; 5];
+    let mut count = [0; 7];
     let mut w = vec![];
     for r in &res { count[r.1 as usize] += 1; w.extend([r.1, r.2, r.3, r.5, r.6, r.4.len() as u32]); let mut b = r.4.clone(); while b.len() % 4 != 0 { b.push(0) } w.extend(b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap()))); }
     wr(&a[2], &w);
     let s = steps.load(Relaxed);
-    println!("campaign faults={n} threads={threads} early={early} seconds={secs:.2} steps={s} MIPS={:.0} faults_per_s={:.1} vanished={} same_output={} diff_output={} limit={} other={}", s as f64 / secs / 1e6, n as f64 / secs, count[0], count[1], count[2], count[3], count[4]);
+    println!("campaign faults={n} threads={threads} early={early} seconds={secs:.2} steps={s} MIPS={:.0} faults_per_s={:.1} vanished={} same_output={} diff_output={} limit={} other={} idle={} loop={}", s as f64 / secs / 1e6, n as f64 / secs, count[0], count[1], count[2], count[3], count[4], count[5], count[6]);
 }
 
 /// Boot to the shell prompt, drain the console, type a line: the start state of a workload's golden run.

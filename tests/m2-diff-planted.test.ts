@@ -13,7 +13,7 @@ test('harness catches a planted MULHU bug', async () => {
       const device = await getDevice();
       const refs = Array.from({ length: 64 }, (_, i) => randomProgram(1 + i));
       // Planted bug: MULHU is off by one when rs1 is 0xffffffff.
-      const patch = (w: string) => w.replace('case 3u: { v = mulhu(a, b); }', 'case 3u: { v = mulhu(a, b) + select(0u, 1u, a == 0xffffffffu); }');
+      const patch = (w: string) => w.replace('v = mulhu(a, b) - ', 'v = mulhu(a, b) + select(0u, 1u, f3 == 3u && a == 0xffffffffu) - ');
       return diffRun(device, refs, { chunk: 5000, chunks: 20, patch });
     });
     console.log(r.mismatch);
@@ -34,7 +34,7 @@ test('harness catches a stale-TLB bug (store snoop removed)', async () => {
       const device = await getDevice();
       const refs = Array.from({ length: 256 }, (_, i) => randomProgram(1 + i, 3000, { paging: true }));
       // Planted bug: stores to page-table pages no longer drop cached translations.
-      const patch = (w: string) => w.replace('if (pg == TLB[k].p1 || pg == TLB[k].p0) { TLB[k].lvl = 2u; FC_PAGE = NONE; }', '');
+      const patch = (w: string) => w.replace('if ((PTF[(pg >> 5u) & 15u] & (1u << (pg & 31u))) != 0u) { tlb_flush(); }', '');
       return diffRun(device, refs, { chunk: 10000, chunks: 20, patch });
     });
     console.log(r.mismatch);
@@ -44,7 +44,7 @@ test('harness catches a stale-TLB bug (store snoop removed)', async () => {
   }
 });
 
-test('harness catches a stale fetch-cache bug (not dropped on mret/sret)', async () => {
+test('harness catches a stale privilege context (TLB tag not updated on mret/sret)', async () => {
   const { browser, page } = await openPage({ quiet: true });
   try {
     const r = await page.evaluate(async () => {
@@ -53,8 +53,8 @@ test('harness catches a stale fetch-cache bug (not dropped on mret/sret)', async
       const { randomProgram } = await import('/ref/randprog.ts');
       const device = await getDevice();
       const refs = Array.from({ length: 256 }, (_, i) => randomProgram(1 + i, 3000, { paging: true }));
-      // Planted bug: privilege changes by xRET keep the cached fetch page (its U/S permission check is skipped).
-      const patch = (w: string) => w.replace('s_PRIV = mpp; FC_PAGE = NONE;', 's_PRIV = mpp;').replace('s_PRIV = spp; FC_PAGE = NONE;', 's_PRIV = spp;');
+      // Planted bug: TLB tags keep the old privilege after xRET, so permission checks are skipped.
+      const patch = (w: string) => w.replace('s_PRIV = mpp; LL_DIRTY = true; set_ctx();', 's_PRIV = mpp;').replace('s_PRIV = spp; LL_DIRTY = true; set_ctx();', 's_PRIV = spp;');
       return diffRun(device, refs, { chunk: 10000, chunks: 20, patch });
     });
     console.log(r.mismatch);

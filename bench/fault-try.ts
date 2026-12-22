@@ -9,7 +9,7 @@ console.log(name, nat.line);
 const { browser, page } = await openPage();
 const g = await gpuCampaign(page, name, faults, { capacity: Number(cap), limit, order: order as 'sorted', log: 20 });
 await browser.close();
-const count = [0, 0, 0, 0, 0];
+const count = [0, 0, 0, 0, 0, 0, 0];
 for (const o of g.outcomes) count[o.cls]++;
 console.log(`gpu seconds=${g.seconds.toFixed(2)} sweeps=${g.sweeps} steps=${g.steps} MIPS=${(g.steps / g.seconds / 1e6).toFixed(0)} classes=${count}`);
 const bad = mismatches(g.outcomes, nat.outcomes);

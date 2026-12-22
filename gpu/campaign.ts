@@ -7,8 +7,10 @@ import src from './campaign.wgsl?raw';
 import { S, IO, IO_WORDS, TX_BYTES } from '../ref/layout.ts';
 import { GpuMachines, compile } from './machines.ts';
 
-export const VANISHED = 0, SAME_OUTPUT = 1, DIFF_OUTPUT = 2, LIMIT = 3, STUCK = 4;
-const OOM = 0x4f4f4d, SHUTDOWN = 0x5555, NONE = 0xffffffff;
+export const VANISHED = 0, SAME_OUTPUT = 1, DIFF_OUTPUT = 2, LIMIT = 3, STUCK = 4, IDLE = 5, LOOP = 6;
+/** A slice is asleep when guest time ran this many times faster than steps (WFI jumps to the next timer tick). */
+const IDLE_FACTOR = 25;
+const OOM = 0x4f4f4d, SHUTDOWN = 0x5555, HALT_LOOP = 0x4c4f4f50, NONE = 0xffffffff;
 
 /** Golden run written by `warpboot-native record`. */
 export interface Golden { c: number; total: number; pages: number; k: number; states: Uint32Array; pmaps: Uint32Array; io: Uint32Array; pool: Uint32Array; base: Uint32Array }
@@ -32,7 +34,6 @@ export interface CampaignOptions {
   limit: number;             // steps after which a machine counts as hung (multiple of the checkpoint interval)
   early?: boolean;           // stop machines that converged with the golden run (default true)
   order?: 'sorted' | 'compact';  // sorted: machines off the golden path are grouped apart, by pc (default)
-  budget?: number;           // steps per dispatch
   log?: number;              // print progress every `log` slices
 }
 
@@ -59,7 +60,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
   const bindOf = (p: GPUComputePipeline, use: number[]) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: use.map((binding) => ({ binding, resource: { buffer: all[binding] } })) });
   const joinBind = bindOf(join, [0, 2, 3, 4, 6, 7]), checkBind = bindOf(check, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
   const pass = (p: GPUComputePipeline, b: GPUBindGroup, n: number, k: number, steps: number, end: number, after?: (e: GPUCommandEncoder) => void) => {
-    device.queue.writeBuffer(uni, 0, new Uint32Array([n, k, g.pages, g.k, g.base.length, np, steps, end, o.capacity]));
+    device.queue.writeBuffer(uni, 0, new Uint32Array([n, k, g.pages, g.k, g.base.length, np, steps, end, o.capacity, IDLE_FACTOR * g.c]));
     const enc = device.createCommandEncoder(), ps = enc.beginComputePass();
     ps.setPipeline(p); ps.setBindGroup(0, b); ps.dispatchWorkgroups(n); ps.end();
     after?.(enc);
@@ -69,7 +70,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
   const outcomes: Outcome[] = new Array(faults.length);
   const slices: Slice[] = [];
   let todo = faults.map((_, i) => i).sort((a, b) => faults[a][0] - faults[b][0]);
-  const budget = Math.min(o.budget ?? g.c, g.c), t0 = performance.now();
+  const t0 = performance.now();
   let sweeps = 0, totalSteps = 0;
   while (todo.length) {
     if (++sweeps > 50) throw new Error('campaign does not fit: too many sweeps');
@@ -93,7 +94,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
       if (o.order !== 'compact') active.sort((a, b) => (a.pc === pc ? 0 : 1) - (b.pc === pc ? 0 : 1) || a.pc - b.pc);
       const n = active.length;
       device.queue.writeBuffer(m.order, 0, new Uint32Array(active.map((a) => a.slot)));
-      for (let done = 0; done < g.c; done += budget) m.run(Math.min(budget, g.c - done), 1, n);
+      m.run(g.c, 1, n);
       k++;
       const end = start + g.c;
       pass(check, checkBind, n, early && k <= last ? k : NONE, end, end >= o.limit ? 1 : 0, (e) => e.copyBufferToBuffer(res, 0, read, 0, n * 32));
@@ -114,7 +115,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
         }
         slots.push(a.slot);
         if (halt === OOM) { again.push(a.id); return; }
-        const cls = halt === SHUTDOWN ? (flags & 2 ? DIFF_OUTPUT : SAME_OUTPUT) : halt || did !== end ? STUCK : LIMIT;
+        const cls = halt === SHUTDOWN ? (flags & 2 ? DIFF_OUTPUT : SAME_OUTPUT) : halt === HALT_LOOP ? LOOP : halt || did !== end ? STUCK : flags & 8 ? IDLE : LIMIT;
         outcomes[a.id] = { cls, step: did, hash, out: '' };
         if (cls !== SAME_OUTPUT) text.push({ id: a.id, slot: a.slot, len: Math.min(txh, TX_BYTES) });
       });

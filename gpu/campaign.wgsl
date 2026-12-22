@@ -10,6 +10,7 @@ struct C {
   steps: u32,                  // steps every running machine must have done by now; fewer = asleep or stalled for good
   last: u32,                   // 1: step limit reached, release everything
   capacity: u32,
+  idle_cycles: u32,            // guest time per slice above which the machine was asleep nearly all the time
 }
 @group(0) @binding(0) var<storage, read_write> st: array<u32>;
 @group(0) @binding(1) var<storage, read> ram: array<u32>;
@@ -50,6 +51,7 @@ fn join(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid:
       case S_INJ_REG: { v = order[j + 2u]; }
       case S_INJ_MASK: { v = order[j + 3u]; }
       case S_STEPS: { v = U.steps; }
+      case S_CK_CYCLE: { v = gold[U.k * S_WORDS + S_CYCLE_LO]; }
       default: {}
     }
     st[m * S_WORDS + i] = v;
@@ -67,12 +69,15 @@ fn join(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid:
 fn check(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid: u32) {
   let m = order[wid.x];
   let s = m * S_WORDS;
-  let ended = st[s + S_HALT] != 0u || st[s + S_STEPS] != U.steps || U.last != 0u;
+  // Asleep for two whole slices: every process waits, and no more input will come. The run is over.
+  var idle = 0u;
+  if (st[s + S_CYCLE_LO] - st[s + S_CK_CYCLE] > U.idle_cycles) { idle = st[s + S_IDLE] + 1u; }
+  let ended = idle >= 2u || st[s + S_HALT] != 0u || st[s + S_STEPS] != U.steps || U.last != 0u;
   if (ended || U.k == NONE) {
     if (lid == 0u) { atomicStore(&diff_state, 1u); }
   } else {
     for (var i = lid; i < S_WORDS; i += 64u) {
-      let host = i == S_RAM_BASE || i == S_IO_BASE || i == S_PMAP_BASE || i == S_LAST_STEPS || (i >= S_INJ_AT && i <= S_STEPS);
+      let host = i == S_RAM_BASE || i == S_IO_BASE || i == S_PMAP_BASE || i == S_LAST_STEPS || (i >= S_INJ_AT && i <= S_IDLE);
       if (!host && st[s + i] != gold[U.k * S_WORDS + i]) { atomicStore(&diff_state, 1u); }
     }
   }
@@ -101,11 +106,14 @@ fn check(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid
     else { atomicAdd(&diff_pages, 1u); if (e > U.shared_pages) { atomicAdd(&own_pages, 1u); } }
   }
   workgroupBarrier();
+  storageBarrier();
   if (lid != 0u) { return; }
+  st[s + S_IDLE] = idle;
+  st[s + S_CK_CYCLE] = st[s + S_CYCLE_LO];
   var h = 0u;
   if (ended) { h = 0x811c9dc5u; for (var i = 0u; i < S_RAM_BASE; i++) { h = (h ^ st[s + i]) * 0x01000193u; } }
   let r = wid.x * 8u;
-  res[r] = atomicLoad(&diff_state) | (atomicLoad(&diff_tx) << 1u) | (select(0u, 1u, ended) << 2u);
+  res[r] = atomicLoad(&diff_state) | (atomicLoad(&diff_tx) << 1u) | (select(0u, 1u, ended) << 2u) | (select(0u, 1u, idle >= 2u) << 3u);
   res[r + 1u] = atomicLoad(&diff_pages);
   res[r + 2u] = st[s + S_HALT];
   res[r + 3u] = st[s + S_STEPS];

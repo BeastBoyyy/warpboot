@@ -60,3 +60,15 @@
 2026-12-21T19:56:52.429Z	warpmark	iline-wg	machines=1024	Msteps_per_s=2678.60	budget=16746
 2026-12-21T19:57:06.908Z	random	base	machines=1024	Msteps_per_s=198.59	budget=83440
 2026-12-21T19:57:19.332Z	random	iline-wg	machines=1024	Msteps_per_s=126.82	budget=53402
+2026-12-22T05:05:30.423Z	warpmark	base	machines=1	Msteps_per_s=2.70	budget=19231
+2026-12-22T05:05:40.990Z	warpmark	@build/core-v1.wgsl	machines=1	Msteps_per_s=3.35	budget=20397
+2026-12-22T05:05:46.138Z	warpmark	base	machines=1024	Msteps_per_s=2034.25	budget=18242
+2026-12-22T05:05:51.300Z	warpmark	@build/core-v1.wgsl	machines=1024	Msteps_per_s=2762.72	budget=28039
+2026-12-22T05:06:02.205Z	random	base	machines=1	Msteps_per_s=2.02	budget=17114
+2026-12-22T05:06:11.162Z	random	@build/core-v1.wgsl	machines=1	Msteps_per_s=3.04	budget=23445
+2026-12-22T05:06:18.805Z	random	base	machines=1024	Msteps_per_s=194.70	budget=73474
+2026-12-22T05:06:26.587Z	random	@build/core-v1.wgsl	machines=1024	Msteps_per_s=197.08	budget=80399
+2026-12-22T05:07:32.807Z	phase	base	machines=32	Msteps_per_s=45.65	budget=10990
+2026-12-22T05:07:41.900Z	phase	@build/core-v1.wgsl	machines=32	Msteps_per_s=26.71	budget=7865
+2026-12-22T05:07:47.318Z	phase	base	machines=256	Msteps_per_s=265.90	budget=7682
+2026-12-22T05:07:52.882Z	phase	@build/core-v1.wgsl	machines=256	Msteps_per_s=158.48	budget=1055

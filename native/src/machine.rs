@@ -18,6 +18,7 @@ pub const TX_HEAD: usize = 0; pub const TX_TAIL: usize = 1; pub const RX_HEAD: u
 pub const TX_BYTES: u32 = 8192; pub const RX_BYTES: u32 = 1024;
 pub const IO_WORDS: usize = DATA + (TX_BYTES / 4) as usize + (RX_BYTES / 4) as usize;
 pub const HALT_SHUTDOWN: u32 = 0x5555;
+pub const HALT_LOOP: u32 = 0x4c4f_4f50;
 const F_SBI: u32 = 1;
 const M_RAM: u32 = 0x8000_0000; const M_UART: u32 = 0x1000_0000; const M_CLINT: u32 = 0x0200_0000; const M_PLIC: u32 = 0x0c00_0000;
 const UART_IRQ: u32 = 10;
@@ -38,6 +39,8 @@ pub struct Machine {
     pub s: [u32; WORDS],
     pub ram: Vec<u32>,
     pub io: Vec<u32>,
+    pub campaign: bool,          // detect trap loops (nested_trap); off = exactly the reference
+    ll_n: u32, ll_a: u32, ll_b: u32, ll_dirty: bool,
     pub dirty: Vec<bool>,        // pages stored to since the caller last cleared it (call flush() after clearing)
     ram_size: u32,
     cyc: u64, cmp: u64, ins: u64,
@@ -51,7 +54,7 @@ pub struct Machine {
 impl Machine {
     pub fn new(s: [u32; WORDS], io: Vec<u32>, ram: Vec<u32>) -> Self {
         let pages = ram.len() / 1024;
-        let mut m = Machine { ram_size: (ram.len() * 4) as u32, s, ram, io, dirty: vec![false; pages], cyc: 0, cmp: 0, ins: 0, exc: NOEXC, tval: 0, stall: false, att: false,
+        let mut m = Machine { ram_size: (ram.len() * 4) as u32, s, ram, io, campaign: false, ll_n: 0, ll_a: 0, ll_b: 0, ll_dirty: true, dirty: vec![false; pages], cyc: 0, cmp: 0, ins: 0, exc: NOEXC, tval: 0, stall: false, att: false,
             tlb: [[T { tag: 0, off: 0 }; TLBN]; 3], ctx_f: 0, ctx_d: 0, is_pt: vec![false; pages], pt_list: vec![] };
         m.flush();
         m
@@ -76,6 +79,7 @@ impl Machine {
             self.cmp = self.s[MTIMECMP] as u64 | (self.s[MTIMECMP + 1] as u64) << 32;
             self.ins = self.s[INSTRET] as u64 | (self.s[INSTRET + 1] as u64) << 32;
             self.rectx();
+            self.ll_n = 0; self.ll_dirty = true;
             self.update_irq();
             let tip = if self.s[FLAGS] & F_SBI != 0 { 32 } else { 128 };
             while n < budget && self.s[HALT] == 0 {
@@ -134,6 +138,20 @@ impl Machine {
         s[PC] = (tv & !3).wrapping_add(if tv & 1 != 0 && int { 4 * code } else { 0 });
         s[WFI] = 0;
         self.rectx();
+        if int || !del { self.ll_dirty = true; }
+        else if self.campaign && p == 1 && ms & SIE == 0 { self.nested_trap(); }
+    }
+    /// Same as nested_trap in gpu/core.wgsl: halts a machine whose trap handler faults forever.
+    #[cold]
+    fn nested_trap(&mut self) {
+        let (mut a, mut b) = (0x811c_9dc5u32, 0x9e37_79b9u32);
+        for i in (1..32).chain([PC, SEPC, SCAUSE, STVAL, SSCRATCH, MSTATUS]) {
+            let x = self.s[i];
+            a = (a ^ x).wrapping_mul(0x0100_0193); b = (b ^ x).wrapping_mul(0x5bd1_e995); b ^= b >> 15;
+        }
+        if !self.ll_dirty && a == self.ll_a && b == self.ll_b { self.s[HALT] = HALT_LOOP; return; }
+        self.ll_n += 1;
+        if self.ll_n & (self.ll_n - 1) == 0 { self.ll_a = a; self.ll_b = b; self.ll_dirty = false; }
     }
     #[inline(always)]
     fn raise(&mut self, c: u32, t: u32) { if self.exc == NOEXC { self.exc = c; self.tval = t; } }
@@ -218,6 +236,7 @@ impl Machine {
         if va & (size - 1) != 0 { for i in 0..size { if self.exc != NOEXC { return; } self.store1(va.wrapping_add(i), v >> (8 * i)); } return; }
         match self.xlate(va, STORE) {
             Ok(o) => {
+                self.ll_dirty = true;
                 let w = if size == 4 { v } else {
                     let sh = (o & 3) * 8; let m = (if size == 1 { 0xff } else { 0xffff }) << sh;
                     (self.rw(o) & !m) | (v << sh & m)
@@ -259,7 +278,7 @@ impl Machine {
     #[cold]
     #[inline(never)]
     fn mmio_read(&mut self, pa: u32) -> Option<u32> {
-        self.att = true;
+        self.att = true; self.ll_dirty = true;
         let mut o = pa.wrapping_sub(M_UART);
         if o < 0x100 {
             let dlab = self.s[UART_LCR] & 0x80 != 0;
@@ -299,7 +318,7 @@ impl Machine {
     #[cold]
     #[inline(never)]
     fn mmio_write(&mut self, pa: u32, v: u32) -> bool {
-        self.att = true;
+        self.att = true; self.ll_dirty = true;
         let mut o = pa.wrapping_sub(M_UART);
         if o < 0x100 {
             let dlab = self.s[UART_LCR] & 0x80 != 0;
@@ -337,7 +356,7 @@ impl Machine {
     // ---- SBI
     #[cold]
     fn sbi(&mut self) -> bool {
-        self.att = true;
+        self.att = true; self.ll_dirty = true;
         let (eid, fid, a0, a1) = (self.s[17], self.s[16], self.s[10], self.s[11]);
         let bad = (-2i32) as u32;
         let (mut err, mut val) = (0u32, 0u32);
@@ -369,7 +388,8 @@ impl Machine {
     }
 
     // ---- CSRs
-    fn counter_ok(&self, csr: u32) -> bool {
+    fn counter_ok(&mut self, csr: u32) -> bool {
+        self.ll_dirty = true;
         let (p, b) = (self.s[PRIV], 1 << (csr & 31));
         !(p < 3 && self.s[MCOUNTEREN] & b == 0 || p < 1 && self.s[SCOUNTEREN] & b == 0)
     }
@@ -383,6 +403,9 @@ impl Machine {
             0x306 => return s[MCOUNTEREN], 0x310 => return 0, 0x340 => return s[MSCRATCH], 0x341 => return s[MEPC], 0x342 => return s[MCAUSE], 0x343 => return s[MTVAL],
             0x344 => return s[MIP], 0x3a0 => return s[PMPCFG0], 0x3b0 => return s[PMPADDR0],
             0xb00 => return self.cyc as u32, 0xb02 => return self.ins as u32, 0xb80 => return (self.cyc >> 32) as u32, 0xb82 => return (self.ins >> 32) as u32,
+            _ => {}
+        }
+        match csr {
             0xc00 | 0xc01 => if self.counter_ok(csr) { return self.cyc as u32 },
             0xc02 => if self.counter_ok(csr) { return self.ins as u32 },
             0xc80 | 0xc81 => if self.counter_ok(csr) { return (self.cyc >> 32) as u32 },
@@ -396,6 +419,7 @@ impl Machine {
     }
     fn csr_write(&mut self, csr: u32, v: u32) -> bool {
         self.att = true;
+        if csr < 0x140 || csr > 0x143 { self.ll_dirty = true; }
         let lo = |o: u64| (o & !0xffff_ffff) | v as u64;
         let hi = |o: u64| (o & 0xffff_ffff) | (v as u64) << 32;
         let s = &mut self.s;
@@ -510,11 +534,11 @@ impl Machine {
                     let mpp = ms >> 11 & 3;
                     let mut n = (ms & !(MIE_ | MPP)) | (ms & MPIE) >> 4 | MPIE;
                     if mpp != 3 { n &= !MPRV; }
-                    self.s[MSTATUS] = n; self.s[PRIV] = mpp; *npc = self.s[MEPC]; self.rectx();
+                    self.s[MSTATUS] = n; self.s[PRIV] = mpp; *npc = self.s[MEPC]; self.ll_dirty = true; self.rectx();
                 },
                 0x1020_0073 => if p < 1 || (p == 1 && ms & TSR != 0) { self.raise(2, inst) } else {
                     self.s[MSTATUS] = (ms & !(SIE | SPP | MPRV)) | (ms & SPIE) >> 4 | SPIE;
-                    self.s[PRIV] = ms >> 8 & 1; *npc = self.s[SEPC]; self.rectx();
+                    self.s[PRIV] = ms >> 8 & 1; *npc = self.s[SEPC]; self.ll_dirty = true; self.rectx();
                 },
                 0x1050_0073 => if p == 0 || (p == 1 && ms & TW != 0) { self.raise(2, inst) } else { self.s[WFI] = 1 },
                 _ => if inst >> 25 == 9 && rd == 0 { if p == 0 || (p == 1 && ms & TVM != 0) { self.raise(2, inst) } } else { self.raise(2, inst) },
@@ -550,10 +574,11 @@ impl Machine {
         let m = self.ram[i];
         if f5 == 3 {
             let ok = self.s[RES_VALID] == 1 && self.s[RES_ADDR] == o + M_RAM;
-            if ok { self.ram[i] = b; }
+            if ok { self.ll_dirty = true; self.ram[i] = b; }
             self.s[RES_VALID] = 0;
             return !ok as u32;
         }
+        self.ll_dirty = true;
         self.ram[i] = match f5 {
             1 => b, 0 => m.wrapping_add(b), 4 => m ^ b, 0xc => m & b, 8 => m | b,
             0x10 => (m as i32).min(b as i32) as u32, 0x14 => (m as i32).max(b as i32) as u32, 0x18 => m.min(b), _ => m.max(b),

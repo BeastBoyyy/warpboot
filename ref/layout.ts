@@ -31,6 +31,7 @@ export const S = {
   // Fault-injection campaigns (gpu/campaign.ts): when STEPS reaches INJ_AT, INJ_MASK is xored into INJ_REG
   // (0..31 register, 32 pc, 64+n RAM word n). STEPS counts every step since the start of the golden run.
   INJ_AT: 87, INJ_REG: 88, INJ_MASK: 89, STEPS: 90,
+  CK_CYCLE: 91, IDLE: 92,  // campaign: guest time at the last checkpoint, checkpoints in a row spent asleep
   WORDS: 96,       // stride per machine (room to grow without re-layout)
 } as const;
 
