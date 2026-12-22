@@ -36,8 +36,8 @@ npm run fetch-guest          # downloads the Linux image (kernel + BusyBox initr
 npm run dev                  # opens http://localhost:5173
 ```
 
-Verified word for word on a fresh clone by `node bench/quickstart.ts` (2026-12-21: Edge 159 with default flags
-reached the Linux prompt 27 s after opening the page; `bench/results/quickstart.log`).
+Verified word for word on a fresh clone by `node bench/quickstart.ts` (2026-12-22: Edge 159 with default flags
+reached the Linux prompt 25 s after opening the page; `bench/results/quickstart.log`).
 
 The page boots Linux on the GPU (about 18 s to the shell on an RTX 4050 Laptop) and then is an ordinary
 terminal. **Save snapshot** / **Load snapshot** store and restore the whole machine. If the status line says no
