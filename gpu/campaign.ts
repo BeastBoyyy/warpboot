@@ -11,8 +11,6 @@ import { GpuMachines, compile } from './machines.ts';
 export const VANISHED = 0, SAME_OUTPUT = 1, DIFF_OUTPUT = 2, LIMIT = 3, STUCK = 4, IDLE = 5, LOOP = 6;
 /** A slice is asleep when guest time ran this many times faster than steps (WFI jumps to the next timer tick). */
 const IDLE_FACTOR = 25;
-/** Private pages set aside per machine when admitting new ones. */
-const PAGES_EACH = 24;
 const OOM = 0x4f4f4d, SHUTDOWN = 0x5555, HALT_LOOP = 0x4c4f4f50;
 
 /** Golden run written by `warpboot-native record`. */
@@ -27,6 +25,17 @@ export function parseGolden(w: Uint32Array): Golden {
 
 /** step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask */
 export type Fault = [step: number, target: number, mask: number];
+/** Private pages one machine needs from checkpoint k to the end of the run: the most pages the golden run changes in one
+ *  slice (a machine copies every page it writes; copies equal to the golden page go back at the next checkpoint). */
+function pagesNeeded(g: Golden): number[] {
+  const need = new Array<number>(g.k + 1).fill(38);
+  for (let k = g.k - 2; k >= 0; k--) {
+    let changed = 0;
+    for (let p = 0; p < g.pages; p++) if (g.pmaps[k * g.pages + p] !== g.pmaps[(k + 1) * g.pages + p]) changed++;
+    need[k] = Math.max(need[k + 1], changed + 6);
+  }
+  return need;
+}
 export interface Outcome { cls: number; step: number; hash: number; out: string }
 /** One slice: machines running, how many are off the golden control flow, private pages, steps done, time. */
 export interface Slice { active: number; strayed: number; ownPages: number; steps: number; ms: number }
@@ -87,17 +96,19 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
     device.queue.submit([enc.finish()]);
   };
 
+  const need = pagesNeeded(g);
   await device.queue.onSubmittedWorkDone();
   await o.ready?.();
   const source = o.source ?? listSource(faults);
   const outcomes: Outcome[] = [], slices: Slice[] = [];
   let active: { slot: number; id: number; pc: number; k: number; stray: boolean }[] = [];
-  let decided: number[] = [], back: number[] = [], totalSteps = 0, freePages = free;
+  let decided: number[] = [], back: number[] = [], totalSteps = 0;
   const slots = Array.from({ length: o.capacity }, (_, i) => o.capacity - 1 - i), t0 = performance.now();
   for (;;) {
     const t = performance.now();
-    // Strayed machines own tens of pages; let no more in than there is room for, or many would fail together.
-    const room = Math.max(0, Math.min(slots.length, Math.floor((freePages - free * 0.2) / PAGES_EACH)));
+    // Let no more machines in than there are pages for, or many would fail together.
+    const each = need[active.length ? active.reduce((a, x) => Math.min(a, x.k), g.k) : 0];
+    const room = Math.max(0, Math.min(slots.length, Math.floor(free * 0.95 / each) - active.length));
     const s = await source(room, decided, back);
     decided = []; back = [];
     if (s.end) break;
@@ -121,7 +132,6 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
     await read.mapAsync(GPUMapMode.READ, 0, 8 + n * 32);
     const r = new Uint32Array(read.getMappedRange(0, 8 + n * 32).slice(0));
     read.unmap();
-    freePages = (r[1] - r[0]) >>> 0;
     const keep: typeof active = [], text: { id: number; slot: number; len: number }[] = [];
     let steps = 0, strayed = 0, ownPages = 0;
     active.forEach((a, i) => {
@@ -156,7 +166,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
     active = keep;
     totalSteps += steps;
     slices.push({ active: n, strayed, ownPages, steps, ms: performance.now() - t });
-    if (o.log && slices.length % o.log === 0) console.log(`campaign: ${((performance.now() - t0) / 1000).toFixed(1)}s slice ${slices.length} machines ${n} strayed ${strayed} own pages ${ownPages} free ${freePages} ${(performance.now() - t).toFixed(0)}ms ${(steps / (performance.now() - t) / 1e3).toFixed(0)} M steps/s`);
+    if (o.log && slices.length % o.log === 0) console.log(`campaign: ${((performance.now() - t0) / 1000).toFixed(1)}s slice ${slices.length} machines ${n} strayed ${strayed} own pages ${ownPages} ${(performance.now() - t).toFixed(0)}ms ${(steps / (performance.now() - t) / 1e3).toFixed(0)} M steps/s`);
   }
   const seconds = (performance.now() - t0) / 1000;
   for (const b of [...all, read]) b.destroy();

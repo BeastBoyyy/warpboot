@@ -22,7 +22,7 @@ for (const name of names) {
     await browser.close();
     const bad = mismatches(hyb.outcomes, nat.outcomes).length, now = new Date().toISOString();
     appendFileSync(file, [now, name, kind, 'cpu', n, faults.length, nat.seconds, nat.steps, 0, 0, 0, 0].join('\t') + '\n');
-    appendFileSync(file, [now, name, kind, 'cpu+gpu', n, faults.length, hyb.seconds.toFixed(2), hyb.cpuSteps, hyb.gpuSteps, hyb.latent, hyb.offloaded, bad].join('\t') + '\n');
+    appendFileSync(file, [now, name, kind, 'cpu+gpu', n, faults.length, hyb.seconds.toFixed(2), hyb.cpuSteps, hyb.gpuSteps, hyb.latentIds.size, hyb.handedBack, bad].join('\t') + '\n');
     console.log(`${name} ${kind} run ${i + 1}: ${n} samples, ${faults.length} simulated: cpu ${nat.seconds} s, cpu+gpu ${hyb.seconds.toFixed(2)} s (${(nat.seconds / hyb.seconds).toFixed(2)}x), gpu steps ${(100 * hyb.gpuSteps / nat.steps).toFixed(0)}% of all, mismatches ${bad}`);
     if (i === 0) writeFileSync(`build/faults/${name}.${kind}.tsv`, `# samples ${n} overwritten ${p.overwritten} never_read ${p.unread} golden_steps ${h.total}\n` + 'step\ttarget\tbit\tpriv\tpc\tclass\tend_step\tlatent\n' + nat.outcomes.map((o, j) =>
       [faults[j][0], faults[j][1], 31 - Math.clz32(faults[j][2]), o.priv, o.pc.toString(16), category(o), o.step, hyb.latentIds.has(j) ? 1 : 0].join('\t')).join('\n') + '\n');

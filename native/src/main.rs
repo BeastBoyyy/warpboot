@@ -76,7 +76,8 @@ fn tx(io: &[u32], n: u32) -> Vec<u8> { (0..n.min(TX_BYTES)).map(|i| (io[DATA + (
 /// State words that take part in the comparison (all but host bookkeeping).
 fn same(a: &[u32; WORDS], b: &[u32; WORDS]) -> bool { (0..WORDS).all(|i| matches!(i, RAM_BASE | IO_BASE | LAST_STEPS | PMAP_BASE) || a[i] == b[i]) }
 
-// Outcomes (the same numbers in gpu/campaign.ts).
+// Outcomes (the same numbers in gpu/campaign.ts); LATENT and STRAY are answers of a scout, not outcomes.
+const LATENT: u32 = 100; const STRAY: u32 = 101;
 const VANISHED: u32 = 0; const SAME: u32 = 1; const DIFF: u32 = 2; const LIMIT: u32 = 3; const STUCK: u32 = 4; const IDLE: u32 = 5; const LOOP: u32 = 6;
 struct Outcome { id: usize, class: u32, step: u32, hash: u32, prv: u32, pc: u32, out: Vec<u8> }
 
@@ -96,8 +97,8 @@ impl<'a> Worker<'a> {
         m.campaign = c.early;
         Worker { c, m, cur: vec![0; c.g.pages] }
     }
-    /// One fault from its golden checkpoint to its outcome.
-    fn run(&mut self, id: usize) -> Outcome {
+    /// One fault from its golden checkpoint to its outcome; a scout stops at the first checkpoint after the fault.
+    fn run(&mut self, id: usize, scout: bool) -> Outcome {
         let (c, g, m, cur) = (self.c, &self.c.g, &mut self.m, &mut self.cur);
         let last = g.states.len() - 1;
         let (at, reg, mask) = (c.f[id * 3], c.f[id * 3 + 1] as usize, c.f[id * 3 + 2]);
@@ -129,9 +130,10 @@ impl<'a> Worker<'a> {
             if c.early && k <= last && same(&m.s, &g.states[k]) && tx(&m.io, m.s[TXH]) == c.gold[..m.s[TXH] as usize]
                 && (0..g.pages).all(|p| (!m.dirty[p] && cur[p] == g.pmaps[k * g.pages + p]) || m.ram[p * PW..(p + 1) * PW] == *g.page(k, p)) { break VANISHED; }
             if step >= c.limit { break LIMIT; }
+            if scout { break if k <= last && m.s[PC] == g.states[k][PC] { LATENT } else { STRAY }; }
         };
         c.steps.fetch_add(done, Relaxed);
-        Outcome { id, class, step, hash: fnv(&m.s[..79]), prv, pc, out: if class >= 2 { tx(&m.io, m.s[TXH]) } else { vec![] } }
+        Outcome { id, class, step, hash: fnv(&m.s[..79]), prv, pc, out: if class >= 2 && class < LATENT { tx(&m.io, m.s[TXH]) } else { vec![] } }
     }
 }
 fn save(p: &str, res: &mut Vec<Outcome>, with_id: bool) -> [u32; 7] {
@@ -158,7 +160,7 @@ fn campaign(a: &[String]) {
     let mut res: Vec<Outcome> = std::thread::scope(|sc| (0..threads).map(|_| sc.spawn(|| {
         let mut w = Worker::new(&c);
         let mut out = vec![];
-        loop { let i = next.fetch_add(1, Relaxed); if i >= c.len() { break out; } out.push(w.run(i)); }
+        loop { let i = next.fetch_add(1, Relaxed); if i >= c.len() { break out; } out.push(w.run(i, false)); }
     })).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect());
     let secs = t0.elapsed().as_secs_f64();
     let n = save(&a[2], &mut res, false);
@@ -167,23 +169,39 @@ fn campaign(a: &[String]) {
         c.len(), c.early, s as f64 / secs / 1e6, c.len() as f64 / secs, n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
 }
 
-/// serve: the CPU half of a campaign shared with a GPU (bench/faultlib.ts hybridCampaign). Runs the fault numbers given
-/// on stdin, prints "d <number>" when one is decided, and writes the outcomes, each with its number, on EOF.
+/// serve: the CPU half of a campaign shared with a GPU (bench/faultlib.ts hybridCampaign). After "go" it scouts every
+/// fault to its next checkpoint and prints the latent ones ("latent id id ..."). Then it runs the strays and the faults
+/// given on stdin, printing "d id" for each one decided. On EOF it writes the outcomes, each with its number.
 fn serve(a: &[String]) {
     let c = Campaign::new(&a[0], &a[1], &a[3], true);
     let threads: usize = a[4].parse().unwrap();
     println!("ready");
-    let queue = (Mutex::new((std::collections::VecDeque::<usize>::new(), false)), Condvar::new());
+    std::io::stdin().read_line(&mut String::new()).unwrap();  // "go": loading files is not part of the measured time
+    let queue = (Mutex::new((Vec::<usize>::new(), false)), Condvar::new());
+    let next = AtomicUsize::new(0);
+    let latent = Mutex::new((Vec::<usize>::new(), 0usize));
     let mut res: Vec<Outcome> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..threads).map(|_| sc.spawn(|| {
             let mut w = Worker::new(&c);
-            let mut out = vec![];
+            let (mut out, mut lat, mut stray) = (vec![], vec![], vec![]);
+            loop {
+                let i = next.fetch_add(1, Relaxed);
+                if i >= c.len() { break; }
+                let r = w.run(i, true);
+                match r.class { LATENT => lat.push(i), STRAY => stray.push(i), _ => { println!("d {i}"); out.push(r) } }
+            }
+            { let mut q = queue.0.lock().unwrap(); q.0.extend(stray); queue.1.notify_all(); }
+            {
+                let mut l = latent.lock().unwrap();
+                l.0.extend(lat); l.1 += 1;
+                if l.1 == threads { println!("latent{}", l.0.iter().map(|i| format!(" {i}")).collect::<String>()); }
+            }
             loop {
                 let mut q = queue.0.lock().unwrap();
                 while q.0.is_empty() && !q.1 { q = queue.1.wait(q).unwrap(); }
-                let Some(i) = q.0.pop_front() else { break out };
+                let Some(i) = q.0.pop() else { break out };
                 drop(q);
-                out.push(w.run(i));
+                out.push(w.run(i, false));
                 println!("d {i}");
             }
         })).collect();

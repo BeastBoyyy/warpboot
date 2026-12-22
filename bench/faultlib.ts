@@ -67,53 +67,89 @@ export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: 
   }, [name, faults, o] as const);
 }
 
-/**
- * CPU + GPU on one list of faults, sorted by the step of the fault: the GPU takes the longest runs from the front, the
- * CPU threads the shortest from the back. When the list is empty the CPU also starts runs the GPU still has, and
- * whoever finishes a fault first decides it (both compute the same outcome).
- */
-export async function hybridCampaign(page: Page, name: string, faults: Fault[], o: { capacity: number; limit: number; threads?: number; log?: number; order?: CampaignOptions['order']; evict?: boolean }): Promise<{ outcomes: Outcome[]; seconds: number; gpuFaults: number; cpuFaults: number; gpuSteps: number; cpuSteps: number; slices: Slice[] }> {
-  const f = `build/native/${name}.h.faults`, out = `build/native/${name}.h.out`, threads = o.threads ?? 16;
+/** Starts the native scouts; `line` gets every line they print. */
+function serve(name: string, faults: Fault[], limit: number, threads: number, line: (l: string) => void) {
+  const f = `build/native/${name}.h.faults`, out = `build/native/${name}.h.out`;
   writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
-  const p = spawn(NATIVE, ['serve', `build/native/${name}.gold`, f, out, String(o.limit), String(threads)], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const list = faults.map((_, i) => i).sort((a, b) => faults[a][0] - faults[b][0]), extra: number[] = [];
-  const by = new Uint8Array(faults.length);          // 0 undecided, 1 GPU, 2 CPU
+  const p = spawn(NATIVE, ['serve', `build/native/${name}.gold`, f, out, String(limit), String(threads)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  createInterface({ input: p.stdout }).on('line', line);
+  return { p, out };
+}
+/** The faults that are still on the golden control flow (but not equal to the golden run) at their next checkpoint. */
+export function scout(name: string, faults: Fault[], limit: number): Promise<Set<number>> {
+  return new Promise((r) => {
+    const { p } = serve(name, faults, limit, 16, (l) => { if (l.startsWith('latent')) { p.kill(); r(new Set(l.split(' ').slice(1).map(Number))); } });
+    p.stdin.write('go\n');
+  });
+}
+
+export interface HybridResult { outcomes: Outcome[]; seconds: number; latentIds: Set<number>; gpuFaults: number; handedBack: number; gpuSteps: number; cpuSteps: number; slices: Slice[] }
+/**
+ * CPU + GPU on one list of faults. CPU threads scout every fault to its next checkpoint. Strays (off the golden control
+ * flow) stay on the CPU. Latent ones go to the GPU in a wave: it follows the golden run from its start, one checkpoint
+ * per slice, and picks up the faults on the way, so all its machines are at the same step. Latent ones that find no room
+ * wait for the next wave, machines that stray later come back, and idle CPU threads take latent faults too: first from
+ * the end of the list (short runs), then ones the GPU still has. Whoever finishes a fault first decides it.
+ */
+export async function hybridCampaign(page: Page, name: string, faults: Fault[], o: { capacity: number; limit: number; threads?: number; log?: number; order?: CampaignOptions['order'] }): Promise<HybridResult> {
+  const threads = o.threads ?? 16, c = goldenHead(name).c, by = new Uint8Array(faults.length);  // by: 0 undecided, 1 GPU, 2 CPU
   const onGpu = new Set<number>(), onCpu = new Set<number>();
-  let head = 0, tail = list.length, left = faults.length, drop: number[] = [], t0 = 0, seconds = 0, finish: () => void, cpuDone: (s: string) => void;
-  const isDone = new Promise<void>((r) => { finish = r; }), summary = new Promise<string>((r) => { cpuDone = r; });
+  let list: number[] = [], later: number[] = [], drop: number[] = [], latentIds = new Set<number>();
+  let head = 0, wave = 0, handedBack = 0, left = faults.length, t0 = 0, seconds = 0;
+  let isReady!: () => void, scouted!: () => void, finish!: () => void, cpuDone!: (s: string) => void;
+  const ready = new Promise<void>((r) => { isReady = r; }), scouting = new Promise<void>((r) => { scouted = r; });
+  const allDecided = new Promise<void>((r) => { finish = r; }), summary = new Promise<string>((r) => { cpuDone = r; });
   const decide = (id: number, who: number) => { if (by[id]) return; by[id] = who; if (--left === 0) { seconds = (performance.now() - t0) / 1000; finish(); } };
+  const toCpu = (ids: number[]) => { if (ids.length) { for (const id of ids) onCpu.add(id); p.stdin.write(ids.join(' ') + '\n'); } };
   const feedCpu = () => {
-    const ids: number[] = [];
-    while (onCpu.size < threads * 3) {
-      let id = extra.pop() ?? (head < tail ? list[--tail] : undefined);
-      if (id === undefined) for (const c of onGpu) if (!onCpu.has(c) && !by[c]) { id = c; break; }
+    const ids: number[] = [], racing = onGpu.values();
+    while (onCpu.size + ids.length < threads * 2) {
+      let id = head < list.length ? list.pop() : later.pop();
+      while (id === undefined) { const r = racing.next(); if (r.done) break; if (!onCpu.has(r.value) && !by[r.value]) id = r.value; }
       if (id === undefined) break;
-      onCpu.add(id); ids.push(id);
+      ids.push(id);
     }
-    if (ids.length) p.stdin.write(ids.join(' ') + '\n');
+    toCpu(ids);
   };
-  const ready = new Promise<void>((r) => createInterface({ input: p.stdout }).on('line', (l) => {
-    if (l === 'ready') r();
+  const { p, out } = serve(name, faults, o.limit, threads, (l) => {
+    if (l === 'ready') isReady();
     else if (l.startsWith('done')) cpuDone(l);
-    else { const id = Number(l.slice(2)); onCpu.delete(id); if (onGpu.delete(id)) drop.push(id); decide(id, 2); if (left) feedCpu(); }
-  }));
-  await page.exposeFunction('gpuReady', async () => { await ready; t0 = performance.now(); feedCpu(); });
-  await page.exposeFunction('gpuSource', (free: number, decided: number[], back: number[]) => {
+    else if (l.startsWith('latent')) {
+      latentIds = new Set(l.split(' ').slice(1).map(Number));
+      list = [...latentIds].sort((a, b) => faults[a][0] - faults[b][0]);
+      faults.forEach((_, i) => { if (!by[i] && !latentIds.has(i)) onCpu.add(i); });
+      scouted();
+    } else {
+      const id = Number(l.slice(2));
+      onCpu.delete(id);
+      if (onGpu.delete(id)) drop.push(id);
+      decide(id, 2);
+      if (left && latentIds.size) feedCpu();
+    }
+  });
+  await page.exposeFunction('gpuReady', async () => { await ready; t0 = performance.now(); p.stdin.write('go\n'); await scouting; });
+  await page.exposeFunction('gpuSource', async (free: number, decided: number[], back: number[]) => {
     for (const id of decided) { onGpu.delete(id); decide(id, 1); }
-    for (const id of back) if (onGpu.delete(id) && !by[id] && !onCpu.has(id)) extra.push(id);
+    handedBack += back.length;
+    toCpu(back.filter((id) => onGpu.delete(id) && !by[id] && !onCpu.has(id)));
+    if (head >= list.length && later.length) { list = later; later = []; head = wave = 0; }
     const next: { id: number; fault: Fault }[] = [];
-    while (next.length < free && head < tail) { const id = list[head++]; onGpu.add(id); next.push({ id, fault: faults[id] }); }
+    for (wave += c; head < list.length && faults[list[head]][0] < wave; head++) {
+      const id = list[head];
+      if (next.length < free) { onGpu.add(id); next.push({ id, fault: faults[id] }); } else later.push(id);
+    }
     if (left) feedCpu();
+    if (!onGpu.size && head >= list.length && !later.length) await allDecided;  // the rest is on the CPU
     const r = { next, drop, end: left === 0 };
     drop = [];
     return r;
   });
-  const [g] = await Promise.all([gpuCampaign(page, name, [], { capacity: o.capacity, limit: o.limit, shared: true, log: o.log, order: o.order, evict: o.evict ?? true }), isDone]);
+  const [g] = await Promise.all([gpuCampaign(page, name, [], { capacity: o.capacity, limit: o.limit, shared: true, evict: true, log: o.log, order: o.order }), allDecided]);
   p.stdin.end();
   const cpuSteps = Number(/steps=(\d+)/.exec(await summary)![1]);
   const outcomes: Outcome[] = readOutcomes(out, true);
   g.outcomes.forEach((x, i) => { if (x && by[i] === 1) outcomes[i] = x; });
-  return { outcomes, seconds, gpuFaults: by.filter((x) => x === 1).length, cpuFaults: by.filter((x) => x === 2).length, gpuSteps: g.steps, cpuSteps, slices: g.slices };
+  return { outcomes, seconds, latentIds, gpuFaults: by.filter((x) => x === 1).length, handedBack, gpuSteps: g.steps, cpuSteps, slices: g.slices };
 }
 
 /** Every outcome (class, step, output, final state) of two campaigns over the same faults must agree. */

@@ -1,7 +1,6 @@
 // Native port of ref/machine.ts (same flat state layout, same step semantics, bit for bit), made fast with
 // software TLBs. It is the fair CPU baseline for the GPU and a fast oracle. The TLBs are invisible to the guest:
 // any store to a page that page-table entries were read from, and any satp write, drops them.
-pub const X: usize = 0;
 pub const PC: usize = 32; pub const PRIV: usize = 33; pub const MSTATUS: usize = 34; pub const MEDELEG: usize = 35; pub const MIDELEG: usize = 36;
 pub const MIE: usize = 37; pub const MIP: usize = 38; pub const MTVEC: usize = 39; pub const MSCRATCH: usize = 40; pub const MEPC: usize = 41;
 pub const MCAUSE: usize = 42; pub const MTVAL: usize = 43; pub const STVEC: usize = 44; pub const SSCRATCH: usize = 45; pub const SEPC: usize = 46;
