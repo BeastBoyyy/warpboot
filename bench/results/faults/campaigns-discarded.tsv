@@ -1,4 +1,4 @@
-# Not used: Windows held these processes back (bench/full-speed.ps1), times of equal work differ up to 3.5x. Outcomes were still all equal.
+# Not used: Windows held these processes back (bench/full-speed.ps1), times of equal work differ up to 3.5x. Outcomes were still all equal. The last six aes rows: CPU + GPU times differed by 13%, above our limit of 10%.
 date	workload	kind	engine	samples	simulated	seconds	steps_cpu	steps_gpu	latent	handed_back	mismatches
 2026-12-22T07:16:54.851Z	qrduino	mem	cpu	1000000	11325	17.99	16681179919	0	0	0	0
 2026-12-22T07:16:54.851Z	qrduino	mem	cpu+gpu	1000000	11325	8.17	6632928582	11066401337	6977	1133	0
@@ -24,3 +24,9 @@ date	workload	kind	engine	samples	simulated	seconds	steps_cpu	steps_gpu	latent	h
 2026-12-22T07:27:02.135Z	slre	mem	cpu+gpu	1000000	11232	26.27	6559332675	11248384347	6629	866	0
 2026-12-22T07:28:39.049Z	slre	mem	cpu	1000000	11232	61.84	16848917022	0	0	0	0
 2026-12-22T07:28:39.049Z	slre	mem	cpu+gpu	1000000	11232	25.62	6559332675	11248384347	6629	866	0
+2026-12-22T07:39:37.854Z	aes	mem	cpu	1000000	11527	19.86	18646395905	0	0	0	0
+2026-12-22T07:39:37.854Z	aes	mem	cpu+gpu	1000000	11527	9.15	7633198771	12722147134	7245	1310	0
+2026-12-22T07:40:18.582Z	aes	mem	cpu	1000000	11527	20.74	18646395905	0	0	0	0
+2026-12-22T07:40:18.582Z	aes	mem	cpu+gpu	1000000	11527	10.36	7633198771	12722147134	7245	1310	0
+2026-12-22T07:40:59.461Z	aes	mem	cpu	1000000	11527	21.82	18646395905	0	0	0	0
+2026-12-22T07:40:59.461Z	aes	mem	cpu+gpu	1000000	11527	9.89	7633198771	12722147134	7245	1310	0
