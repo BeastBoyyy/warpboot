@@ -9,13 +9,14 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { openPage } from './browser.ts';
 import { haveImage } from './linux.ts';
 
+const core: 'general' | 'campaign' = process.env.CORE === 'campaign' ? 'campaign' : 'general';  // which GPU core
 const chunk = Number(process.env.LINUX_DIFF_CHUNK ?? 1_000_000), chunks = Number(process.env.LINUX_DIFF_CHUNKS ?? 600);
 const script = 'uname -a\nhello\nwhile :;do gzip -c /bin/busybox|gunzip|sha256sum;ls -R /proc|sort|md5sum;awk "BEGIN{while(i<9999)s+=i++*3;print s}";done\n';
 
-test(`Linux boot differential (${chunks} x ${chunk} steps)`, { skip: !haveImage() && 'no build/guest/Image', timeout: 7_200_000 }, async () => {
+test(`Linux boot differential, ${core} core (${chunks} x ${chunk} steps)`, { skip: !haveImage() && 'no build/guest/Image', timeout: 7_200_000 }, async () => {
   const { browser, page } = await openPage({ quiet: true });
   try {
-    const r = await page.evaluate(async ({ chunk, chunks, script }) => {
+    const r = await page.evaluate(async ({ chunk, chunks, script, core }) => {
       const { getDevice } = await import('/gpu/device.ts');
       const { diffRun } = await import('/gpu/diff.ts');
       const { linuxMachine } = await import('/ref/boot.ts');
@@ -24,7 +25,7 @@ test(`Linux boot differential (${chunks} x ${chunk} steps)`, { skip: !haveImage(
       const m = linuxMachine(image), time = () => m.s[S.CYCLE_LO] + m.s[S.CYCLE_HI] * 2 ** 32;
       let out = '', promptAt = -1, typed = 0, before = time(), busy = 0;
       const res = await diffRun(await getDevice(), [m], {
-        chunk, chunks,
+        chunk, chunks, core,
         onTx: (_m, b) => { out += new TextDecoder().decode(b); },
         rx: (c) => {
           const now = time(); if (now - before > 0 && now - before < 2 * chunk) busy += chunk; before = now;
@@ -33,8 +34,8 @@ test(`Linux boot differential (${chunks} x ${chunk} steps)`, { skip: !haveImage(
         },
       });
       return { ...res, out, promptAt, busy };
-    }, { chunk, chunks, script });
-    const line = `${new Date().toISOString()} linux-diff machines=1 steps=${r.steps} busy_steps=${r.busy} chunk=${chunk} chunks=${r.chunks} prompt_at_chunk=${r.promptAt} mismatches=${r.mismatch ? 1 : 0} ms=${r.ms.toFixed(0)}`;
+    }, { chunk, chunks, script, core });
+    const line = `${new Date().toISOString()} linux-diff core=${core} machines=1 steps=${r.steps} busy_steps=${r.busy} chunk=${chunk} chunks=${r.chunks} prompt_at_chunk=${r.promptAt} mismatches=${r.mismatch ? 1 : 0} ms=${r.ms.toFixed(0)}`;
     console.log(line);
     console.log(r.out.slice(-1500));
     mkdirSync('bench/results', { recursive: true });

@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openPage } from './browser.ts';
 
-for (const planted of [false, true]) test(`misaligned pc, GPU = reference${planted ? ': planted bug is caught' : ''}`, async () => {
+for (const [core, planted] of [['general', false], ['campaign', false], ['campaign', true]] as const) test(`misaligned pc, ${core} core = reference${planted ? ': planted bug is caught' : ''}`, async () => {
   const { browser, page } = await openPage({ quiet: true });
   try {
-    const r = await page.evaluate(async (planted) => {
+    const r = await page.evaluate(async ({ planted, core }) => {
       const { getDevice } = await import('/gpu/device.ts');
       const { diffRun } = await import('/gpu/diff.ts');
       const { randomProgram } = await import('/ref/randprog.ts');
@@ -17,8 +17,8 @@ for (const planted of [false, true]) test(`misaligned pc, GPU = reference${plant
       const refs = Array.from({ length: 512 }, (_, i) => { const m = randomProgram(50_000 + i, 3000); m.run(i % 97); m.s[S.PC] = (m.s[S.PC] ^ (1 + i % 3)) >>> 0; return m; });
       const good = '(!jump || (t & 3u) == 0u)';
       const patch = planted ? (w: string) => { if (!w.includes(good)) throw new Error('patch does not apply'); return w.replace(good, '(npc & 3u) == 0u'); } : undefined;
-      return diffRun(await getDevice(), refs, { chunk: 20, chunks: 20, patch });
-    }, planted);
+      return diffRun(await getDevice(), refs, { chunk: 20, chunks: 20, patch, core });
+    }, { planted, core });
     console.log(`${r.steps} steps, ${r.mismatch ?? '0 mismatches'}`.split('\n')[0]);
     if (planted) assert.ok(r.mismatch, 'planted bug not detected'); else assert.ok(!r.mismatch, r.mismatch ?? '');
   } finally {

@@ -1,0 +1,148 @@
+(node:21868) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+gpu: 1180 faults, outcomes by class {"0":467,"1":238,"2":221,"3":15,"5":230,"6":9}
+✔ campaign gpu = native (32329.5705ms)
+cpu+gpu: 1180 faults, outcomes by class {"0":467,"1":238,"2":221,"3":15,"5":230,"6":9}
+3568 overwritten, 1 never read, 4431 simulated
+✔ campaign cpu+gpu = native (11844.5038ms)
+✔ pruned campaign = full campaign (11321.7712ms)
+{"waiting":0,"latent":0,"strayed":0,"vanished":151,"masked":27,"sdc":29,"crash":23,"kernel":21,"hang":5}
+✔ fault lab runs a campaign in the page (91667.3503ms)
+(node:27740) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+adapter {"vendor":"nvidia","architecture":"lovelace","device":"","description":"","fallback":false,"maxStorageBufferBindingSize":2147483644,"maxBufferSize":2147483648,"userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"}
+✔ GPU no-op kernel runs headless (1288.91ms)
+✔ ref rv32mi-p-breakpoint.elf (3.8859ms)
+✔ ref rv32mi-p-csr.elf (1.0294ms)
+✔ ref rv32mi-p-illegal.elf (1.2836ms)
+✔ ref rv32mi-p-instret_overflow.elf (0.6096ms)
+✔ ref rv32mi-p-lh-misaligned.elf (0.5871ms)
+✔ ref rv32mi-p-lw-misaligned.elf (0.4467ms)
+✔ ref rv32mi-p-ma_addr.elf (0.4542ms)
+✔ ref rv32mi-p-ma_fetch.elf (0.5345ms)
+✔ ref rv32mi-p-mcsr.elf (0.6027ms)
+✔ ref rv32mi-p-pmpaddr.elf (0.5609ms)
+✔ ref rv32mi-p-sbreak.elf (0.3662ms)
+✔ ref rv32mi-p-scall.elf (0.3895ms)
+✔ ref rv32mi-p-sh-misaligned.elf (0.4041ms)
+✔ ref rv32mi-p-shamt.elf (0.399ms)
+✔ ref rv32mi-p-sw-misaligned.elf (0.4487ms)
+✔ ref rv32mi-p-zicntr.elf (0.5719ms)
+✔ ref rv32si-p-csr.elf (0.5712ms)
+✔ ref rv32si-p-dirty.elf (0.6148ms)
+✔ ref rv32si-p-ma_fetch.elf (1.4065ms)
+✔ ref rv32si-p-sbreak.elf (0.3117ms)
+✔ ref rv32si-p-scall.elf (0.2842ms)
+✔ ref rv32si-p-wfi.elf (0.336ms)
+✔ ref rv32ua-p-amoadd_w.elf (0.5777ms)
+✔ ref rv32ua-p-amoand_w.elf (0.3394ms)
+✔ ref rv32ua-p-amomax_w.elf (0.2906ms)
+✔ ref rv32ua-p-amomaxu_w.elf (0.2699ms)
+✔ ref rv32ua-p-amomin_w.elf (0.2775ms)
+✔ ref rv32ua-p-amominu_w.elf (0.351ms)
+✔ ref rv32ua-p-amoor_w.elf (0.3304ms)
+✔ ref rv32ua-p-amoswap_w.elf (0.3022ms)
+✔ ref rv32ua-p-amoxor_w.elf (0.2911ms)
+✔ ref rv32ua-p-lrsc.elf (4.2317ms)
+✔ ref rv32ui-p-add.elf (0.6046ms)
+✔ ref rv32ui-p-addi.elf (0.3665ms)
+✔ ref rv32ui-p-and.elf (0.4998ms)
+✔ ref rv32ui-p-andi.elf (0.489ms)
+✔ ref rv32ui-p-auipc.elf (0.4928ms)
+✔ ref rv32ui-p-beq.elf (0.5825ms)
+✔ ref rv32ui-p-bge.elf (0.5297ms)
+✔ ref rv32ui-p-bgeu.elf (0.5693ms)
+✔ ref rv32ui-p-blt.elf (0.4557ms)
+✔ ref rv32ui-p-bltu.elf (0.5706ms)
+✔ ref rv32ui-p-bne.elf (0.3687ms)
+✔ ref rv32ui-p-fence.elf (0.2886ms)
+✔ ref rv32ui-p-fence_i.elf (0.3257ms)
+✔ ref rv32ui-p-jal.elf (0.2278ms)
+✔ ref rv32ui-p-jalr.elf (0.2539ms)
+✔ ref rv32ui-p-lb.elf (0.343ms)
+✔ ref rv32ui-p-lbu.elf (0.3246ms)
+✔ ref rv32ui-p-ld_st.elf (0.7197ms)
+✔ ref rv32ui-p-lh.elf (0.4563ms)
+✔ ref rv32ui-p-lhu.elf (0.472ms)
+✔ ref rv32ui-p-lui.elf (0.3049ms)
+✔ ref rv32ui-p-lw.elf (0.3689ms)
+✔ ref rv32ui-p-ma_data.elf (0.5891ms)
+✔ ref rv32ui-p-or.elf (0.5951ms)
+✔ ref rv32ui-p-ori.elf (0.3958ms)
+✔ ref rv32ui-p-sb.elf (0.5854ms)
+✔ ref rv32ui-p-sh.elf (0.586ms)
+✔ ref rv32ui-p-simple.elf (0.2847ms)
+✔ ref rv32ui-p-sll.elf (0.4235ms)
+✔ ref rv32ui-p-slli.elf (0.2903ms)
+✔ ref rv32ui-p-slt.elf (0.8229ms)
+✔ ref rv32ui-p-slti.elf (0.9427ms)
+✔ ref rv32ui-p-sltiu.elf (0.6069ms)
+✔ ref rv32ui-p-sltu.elf (2.4611ms)
+✔ ref rv32ui-p-sra.elf (1.0454ms)
+✔ ref rv32ui-p-srai.elf (0.5565ms)
+✔ ref rv32ui-p-srl.elf (0.7286ms)
+✔ ref rv32ui-p-srli.elf (0.4777ms)
+✔ ref rv32ui-p-st_ld.elf (0.7226ms)
+✔ ref rv32ui-p-sub.elf (0.8453ms)
+✔ ref rv32ui-p-sw.elf (0.7753ms)
+✔ ref rv32ui-p-xor.elf (0.3906ms)
+✔ ref rv32ui-p-xori.elf (0.3278ms)
+✔ ref rv32um-p-div.elf (0.2481ms)
+✔ ref rv32um-p-divu.elf (0.2284ms)
+✔ ref rv32um-p-mul.elf (0.3629ms)
+✔ ref rv32um-p-mulh.elf (0.5283ms)
+✔ ref rv32um-p-mulhsu.elf (0.4242ms)
+✔ ref rv32um-p-mulhu.elf (0.5264ms)
+✔ ref rv32um-p-rem.elf (0.3084ms)
+✔ ref rv32um-p-remu.elf (0.3032ms)
+(node:17848) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+204800 steps, 0 mismatches
+✔ misaligned pc, general core = reference (8687.231ms)
+204800 steps, 0 mismatches
+✔ misaligned pc, campaign core = reference (9488.3039ms)
+10240 steps, machine 81, chunk 0 (steps 0..20)
+✔ misaligned pc, campaign core = reference: planted bug is caught (7720.418ms)
+(node:4692) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+machine 15, chunk 1 (steps 5000..10000)
+first divergence at step 4989 of the chunk (machine 15)
+x10: ref 0x00000000 gpu 0x00000001
+✔ planted bug is caught, general core: MULHU off by one when rs1 is 0xffffffff (5819.1685ms)
+machine 13, chunk 0 (steps 0..10000)
+first divergence at step 399 of the chunk (machine 13)
+x4: ref 0x00000000 gpu 0xfffffffb
+✔ planted bug is caught, general core: stale TLB: stores to page tables no longer drop cached translations (6219.419ms)
+machine 1, chunk 0 (steps 0..10000)
+first divergence at step 168 of the chunk (machine 1)
+PC: ref 0x80000118 gpu 0x80000150
+✔ planted bug is caught, general core: stale fetch translation after mret and sret (6698.2778ms)
+machine 15, chunk 1 (steps 5000..10000)
+first divergence at step 4989 of the chunk (machine 15)
+x10: ref 0x00000000 gpu 0x00000001
+✔ planted bug is caught, campaign core: MULHU off by one when rs1 is 0xffffffff (7100.5222ms)
+machine 13, chunk 0 (steps 0..10000)
+first divergence at step 399 of the chunk (machine 13)
+x4: ref 0x00000000 gpu 0xfffffffb
+✔ planted bug is caught, campaign core: stale TLB: stores to page tables no longer drop cached translations (7764.5103ms)
+machine 1, chunk 0 (steps 0..10000)
+first divergence at step 168 of the chunk (machine 1)
+PC: ref 0x80000118 gpu 0x80000150
+✔ planted bug is caught, campaign core: stale fetch translation after mret and sret (7828.7219ms)
+(node:7420) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[page] The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+[page] chunk 1/10: 10240000 steps
+[page] chunk 2/10: 20480000 steps
+[page] chunk 3/10: 30720000 steps
+[page] chunk 4/10: 40960000 steps
+[page] chunk 5/10: 51200000 steps
+[page] chunk 6/10: 61440000 steps
+[page] chunk 7/10: 71680000 steps
+[page] chunk 8/10: 81920000 steps
+[page] chunk 9/10: 92160000 steps
+[page] chunk 10/10: 102400000 steps
+2026-12-22T08:04:00.083Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12952
+✔ differential, general core: 1024 random programs x 100000 steps (16069.5384ms)

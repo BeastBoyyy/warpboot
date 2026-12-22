@@ -125,12 +125,13 @@ optimization on top of a method that works anyway; without it the GPU is slower 
 \input{gen/speed.tex}
 \begin{figure}[t]\centering\includegraphics[width=\columnwidth]{gen/fault-speedup.pdf}
 \caption{Speedup of CPU + GPU over the same CPU threads, against the share of steps the GPU carried.}\label{fig:speedup}\end{figure}
-Table~\ref{tab:speed} compares the CPU alone with the split. The CPU + GPU campaign is never slower. The gain is small for register faults (\RegAll{} times over all programs)
+Table~\ref{tab:speed} compares the CPU alone with the split. For campaigns of this size the split is never slower. The gain is small for register faults (\RegAll{} times over all programs)
 and larger for memory faults (\MemAll{} times). For memory faults a larger share of the steps is latent.
 
 Figure~\ref{fig:speedup} explains the difference between programs. If the GPU took no time at all, the CPU would still have to run the strays, so a campaign with a share $\lambda$ of latent steps cannot gain more than $1/(1-\lambda)$.
 The measured gains follow this curve from below. What is lost on the way: runs that stray on the GPU are repeated on the CPU (4--11\,\% extra steps). We did not break down the rest.
-A GPU that ran every fault, latent or not, took 37.6\,s for 4,096 register faults on \texttt{sha256}, against 6.4\,s for the CPU.
+A GPU that runs every fault, latent or not, needs 38.2\,s for 4,096 register faults on \texttt{sha256}, against 6.5\,s for the CPU, and 33.1\,s against 4.1\,s on \texttt{digits}.
+At this small size the split does not pay either (1.04 and 0.97 times): the GPU needs a crowd, and one dispatch per interval of the golden run whatever the number of faults.
 
 \subsection{What the flips do}
 \begin{figure*}[t]\centering\includegraphics[width=\textwidth]{gen/fault-outcomes.pdf}
@@ -188,7 +189,7 @@ on one GPU~\cite{linuxoncuda,gpuos}. We found no fault injection in them.
 \item The gain is modest, and for programs with little latent work close to nothing. A faster CPU engine would reduce it.
 \item Faults are flips in architectural state. Caches, pipelines and multi-bit upsets are not modelled.
 \item The idle rule can end a run that would have finished later (one fault in 8,192 in a check on \texttt{sha256}).
-\item Latency: a wave needs one dispatch per interval, so small campaigns gain less than large ones.
+\item Small campaigns gain nothing: with 4,096 register faults the split was no faster than the CPU.
 \end{itemize}
 
 \section{Conclusion}

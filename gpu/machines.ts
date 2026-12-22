@@ -2,7 +2,8 @@
 // buffer and one IO buffer; each machine's state words say where its RAM image (S.RAM_BASE), its IO rings
 // (S.IO_BASE) and, with copy-on-write, its page map (S.PMAP_BASE) live. The RAM buffer holds the base images
 // first and the copy-on-write page pool after them.
-import core from './core.wgsl?raw';
+import general from './core.wgsl?raw';
+import campaign from './core-campaign.wgsl?raw';
 import hashSrc from './hash.wgsl?raw';
 import { S, IO_WORDS, wgslConsts, wgslPrivateState } from '../ref/layout.ts';
 import { HASH_CHUNK, fnvWords } from '../ref/hash.ts';
@@ -17,7 +18,12 @@ export async function compile(device: GPUDevice, code: string, entryPoint: strin
   return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint, constants } });
 }
 
+/** Two cores run the same machine. `general` is fastest for one machine and for machines in step; `campaign` for machines at
+ *  different points of one program, and it can flip bits and recycle pages (gpu/campaign.ts). */
+export type Core = 'general' | 'campaign';
+
 export interface GpuOptions {
+  core?: Core;                       // default: campaign for campaigns, general otherwise
   poolPages?: number;                // copy-on-write pool size in 4 KiB pages (0: no COW)
   pmapWords?: number;                // total page-map entries (all machines)
   campaign?: { sharedPages: number }; // fault-injection campaign: the first pool pages are shared, read-only
@@ -60,11 +66,12 @@ export class GpuMachines {
 
   static async create(device: GPUDevice, count: number, baseWords: number, o: GpuOptions = {}): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, baseWords, o);
-    const src = wgslPrivateState() + core;
-    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run', { CAMPAIGN: o.campaign ? 1 : 0 });
+    const forCampaign = (o.core ?? (o.campaign ? 'campaign' : 'general')) === 'campaign';
+    const src = wgslPrivateState() + (forCampaign ? campaign : general);
+    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run', forCampaign ? { CAMPAIGN: o.campaign ? 1 : 0 } : undefined);
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
-      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc, g.order].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc, ...(forCampaign ? [g.order] : [])].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     return g;
   }

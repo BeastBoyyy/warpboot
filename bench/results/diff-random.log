@@ -79,3 +79,9 @@ last instructions (reference):
 
 2026-12-22T05:03:36.664Z random-diff cow=true paging=true machines=1024 steps=30720000 chunks=3 seed0=1 mismatches=0 ms=7209
 
+2026-12-22T07:59:36.436Z random-diff cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=14438
+
+2026-12-22T07:59:53.762Z random-diff cow=false paging=true machines=1024 steps=102400000 chunks=10 seed0=1025 mismatches=0 ms=13538
+
+2026-12-22T08:04:00.083Z random-diff core=general cow=false paging=false machines=1024 steps=102400000 chunks=10 seed0=1 mismatches=0 ms=12952
+

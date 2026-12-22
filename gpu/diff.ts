@@ -2,14 +2,14 @@
 // Every `chunk` steps the full state, IO rings and a RAM hash are compared; on a mismatch the first
 // diverging step is found by bisection (GPU re-run from the last matching checkpoint) and reported with
 // the disassembly of the instructions leading to it.
-import { GpuMachines } from './machines.ts';
+import { GpuMachines, type Core } from './machines.ts';
 import { Machine, FETCH } from '../ref/machine.ts';
 import { S, IO, IO_WORDS, MAP, TX_BYTES, RX_BYTES } from '../ref/layout.ts';
 import { ramHash } from '../ref/hash.ts';
 import { disasm } from '../ref/disasm.ts';
 
 export interface DiffOptions {
-  chunk: number; chunks: number; rxEvery?: number; onChunk?: (done: number, steps: number) => void; patch?: (wgsl: string) => string; cow?: boolean;
+  chunk: number; chunks: number; rxEvery?: number; onChunk?: (done: number, steps: number) => void; patch?: (wgsl: string) => string; cow?: boolean; core?: Core;
   rx?: (chunk: number, machine: number) => number;   // byte to type after this chunk (-1: none); overrides rxEvery
   onTx?: (machine: number, bytes: Uint8Array) => void; // console output (reference side) after each chunk
 }
@@ -57,7 +57,7 @@ function compare(m: Machine, gs: Uint32Array, gio: Uint32Array, gramHash: number
 export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptions): Promise<DiffResult> {
   const t0 = performance.now();
   const n = refs.length, words = refs[0].ram.length;
-  const g = await GpuMachines.load(device, refs, { patch: opt.patch, cow: opt.cow, poolPages: opt.cow ? n * (words / 1024) : 0 });
+  const g = await GpuMachines.load(device, refs, { core: opt.core, patch: opt.patch, cow: opt.cow, poolPages: opt.cow ? n * (words / 1024) : 0 });
   let steps = 0;
   for (let c = 0; c < opt.chunks; c++) {
     const before = refs.map(snap);
@@ -83,7 +83,7 @@ export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptio
 
 /** Bisect the first diverging step of one machine from a matching checkpoint, then explain it. */
 async function locate(device: GPUDevice, cp: Snap, chunk: number, index: number, words: number, opt: DiffOptions): Promise<string> {
-  const g = await GpuMachines.create(device, 1, words, { patch: opt.patch, poolPages: opt.cow ? words / 1024 : 0, pmapWords: words / 1024 });
+  const g = await GpuMachines.create(device, 1, words, { core: opt.core, patch: opt.patch, poolPages: opt.cow ? words / 1024 : 0, pmapWords: words / 1024 });
   const at = async (k: number) => {
     const m = restore(cp);
     m.s[S.RAM_BASE] = 0; m.s[S.IO_BASE] = 0; m.s[S.PMAP_BASE] = opt.cow ? 0 : 0xffffffff;
