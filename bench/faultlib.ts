@@ -26,14 +26,14 @@ export function memoryFaults(n: number, h: { total: number; pages: number }, see
   return Array.from({ length: n }, () => [Math.floor(r() * h.total), 64 + Math.floor(r() * h.pages * 1024), (1 << Math.floor(r() * 32)) >>> 0]);
 }
 /** Exact def/use pruning. `run`: the faults whose bits are read, moved to the step of that read; `from`: their index. */
-export function prune(name: string, faults: Fault[]): { overwritten: number; unread: number; run: Fault[]; from: number[]; how: Uint32Array; seconds: number } {
+export function prune(name: string, faults: Fault[]): { overwritten: number; unread: number; run: Fault[]; from: number[]; how: number[]; priv: number[]; seconds: number } {
   const f = `build/native/${name}.p.faults`, out = `build/native/${name}.p.out`;
   writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
   const line = execFileSync(NATIVE, ['prune', `build/native/${name}.gold`, f, out], { encoding: 'utf8' });
-  const how = new Uint32Array(new Uint8Array(readFileSync(out)).buffer), run: Fault[] = [], from: number[] = [];
+  const w = new Uint32Array(new Uint8Array(readFileSync(out)).buffer), run: Fault[] = [], from: number[] = [], how: number[] = [], priv: number[] = [];
   let overwritten = 0, unread = 0;
-  faults.forEach((x, i) => { if (how[i * 2] === 2) { run.push([how[i * 2 + 1], x[1], x[2]]); from.push(i); } else if (how[i * 2] === 1) unread++; else overwritten++; });
-  return { overwritten, unread, run, from, how, seconds: Number(/seconds=([\d.]+)/.exec(line)![1]) };
+  faults.forEach((x, i) => { how.push(w[i * 3]); priv.push(w[i * 3 + 2]); if (how[i] === 2) { run.push([w[i * 3 + 1], x[1], x[2]]); from.push(i); } else if (how[i] === 1) unread++; else overwritten++; });
+  return { overwritten, unread, run, from, how, priv, seconds: Number(/seconds=([\d.]+)/.exec(line)![1]) };
 }
 function readOutcomes(file: string, withId = false): NativeOutcome[] {
   const b = readFileSync(file), w = new Uint32Array(b.buffer, b.byteOffset, b.length / 4), outcomes: NativeOutcome[] = [];
@@ -58,11 +58,23 @@ export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: 
     const { getDevice } = await import('/gpu/device.ts' as string);
     const { runCampaign, parseGolden } = await import('/gpu/campaign.ts' as string);
     const device: GPUDevice = await getDevice();
-    const g = parseGolden(new Uint32Array(await (await fetch(`/build/native/${name}.gold`)).arrayBuffer()));
+    const parts: ArrayBuffer[] = [];
+    for (let from = 0, last = 1; last; from += last) { last = parts[parts.push(await (await fetch(`/build/native/${name}.gold?from=${from}`)).arrayBuffer()) - 1].byteLength; }
+    const g = parseGolden(new Uint32Array(await new Blob(parts).arrayBuffer()));
     const poolPages = o.poolPages ?? Math.floor((Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) - g.base.byteLength) / 4096);
     const w = window as any;
     try { return await runCampaign(device, g, faults, { ...o, poolPages, offload: o.offload ? (ids: number[]) => void w.offload(ids) : undefined, ready: w.gpuReady }); } finally { device.destroy(); }
   }, [name, faults, o] as const);
+}
+
+/** The faults that are still on the golden control flow (but not equal to the golden run) at their next checkpoint. */
+export async function scout(name: string, faults: Fault[], limit: number): Promise<Set<number>> {
+  const f = `build/native/${name}.s.faults`;
+  writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
+  const p = spawn(NATIVE, ['serve', `build/native/${name}.gold`, f, `${f}.out`, String(limit), '16'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  p.stdin.write('go\n');
+  for await (const line of createInterface({ input: p.stdout })) if (line.startsWith('latent')) { p.kill(); return new Set(line.split(' ').slice(1).map(Number)); }
+  throw new Error('scout failed');
 }
 
 /**

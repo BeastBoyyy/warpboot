@@ -1,0 +1,16 @@
+workload	mode	machines	ms	msteps_per_s
+sha256	identical	32	27.00	59
+sha256	latent	32	24.00	67
+sha256	strayed	32	118.10	14
+sha256	identical	256	22.30	574
+sha256	latent	256	28.90	443
+sha256	strayed	256	120.90	106
+sha256	identical	1024	23.90	2142
+sha256	latent	1024	52.00	985
+sha256	strayed	1024	132.00	388
+sha256	identical	4096	27.20	7529
+sha256	latent	4096	77.00	2660
+sha256	strayed	4096	146.80	1395
+sha256	identical	8192	51.10	8016
+sha256	latent	8192	101.60	4031
+sha256	strayed	8192	107.90	3796

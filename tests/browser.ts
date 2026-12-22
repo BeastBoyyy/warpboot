@@ -24,7 +24,9 @@ export async function openPage(opts: { channel?: string; quiet?: boolean } = {})
     const url = new URL(route.request().url());
     const path = url.pathname === '/' ? '/tests/blank.html' : url.pathname;
     try {
-      const body = await readFile(new URL('.' + decodeURIComponent(path), ROOT));
+      let body = await readFile(new URL('.' + decodeURIComponent(path), ROOT));
+      // ?from=n: at most 32 MiB from byte n (one intercepted response must stay below Playwright's message limit)
+      if (url.searchParams.has('from')) { const from = Number(url.searchParams.get('from')); body = body.subarray(from, from + (32 << 20)); }
       if (url.search === '?raw') return route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(body.toString())};` });
       if (path.endsWith('.ts')) return route.fulfill({ contentType: 'text/javascript', body: stripTypeScriptTypes(body.toString(), { mode: 'strip' }) });
       return route.fulfill({ contentType: MIME[path.split('.').pop()!] ?? 'application/octet-stream', body });

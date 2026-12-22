@@ -221,7 +221,7 @@ fn serve(a: &[String]) {
 
 /// Exact def/use pruning (a known technique): replays the golden run once and finds, for every fault, the first step that
 /// may read the flipped bits. Flips overwritten before that vanish, flips never read again are masked, and the others
-/// act exactly as if they happened at that step. Output: two words per fault: 0 overwritten / 1 never read / 2 read, step.
+/// act exactly as if they happened at that step. Output: three words per fault: 0 overwritten / 1 never read / 2 read; that step; privilege level at the fault.
 fn prune(a: &[String]) {
     let (c, f) = (Campaign::new(&a[0], &a[1], "0", true), rd(&a[1]));
     let g = &c.g;
@@ -234,16 +234,18 @@ fn prune(a: &[String]) {
     for _ in 0..g.states.len() { let mut left = g.c; while left > 0 { let n = m.run(left.min(1000)); for &p in m.table_pages() { tables[p as usize] = true; } if n == 0 { break; } left -= n; } }
     let mut order: Vec<usize> = (0..f.len() / 3).collect();
     order.sort_by_key(|&i| f[i * 3]);
-    let mut out = vec![1u32; f.len() / 3 * 2];
+    let mut out = vec![1u32; f.len()];
     let mut regs: Vec<Vec<usize>> = vec![vec![]; 32];
     let mut words: std::collections::HashMap<u32, Vec<usize>> = Default::default();
     let mut m = Machine::<true>::new(g.states[0], g.io.clone(), g.base.clone());
     begin(&mut m.io, &g.states[0]);
     let mut next = 0;
-    let mut set = |ids: &mut Vec<usize>, how: u32, step: u32| for i in ids.drain(..) { out[i * 2] = how; out[i * 2 + 1] = step; };
+    let mut prv = vec![];
+    let mut set = |ids: &mut Vec<usize>, how: u32, step: u32| for i in ids.drain(..) { out[i * 3] = how; out[i * 3 + 1] = step; };
     for step in 0..g.total {
         while next < order.len() && f[order[next] * 3] == step {
             let i = order[next]; next += 1;
+            prv.push((i, m.s[PRIV]));
             let t = f[i * 3 + 1];
             if t == 32 || (t >= 64 && tables[(t - 64) as usize / PW]) { set(&mut vec![i], 2, step); }
             else if t < 32 { regs[t as usize].push(i); }
@@ -263,6 +265,7 @@ fn prune(a: &[String]) {
             if let Some(mut ids) = words.remove(&w) { set(&mut ids, if over { 0 } else { 2 }, step); m.watch[(w >> 6) as usize] &= !(1 << (w & 63)); }
         }
     }
+    for (i, p) in prv { out[i * 3 + 2] = p; }
     wr(&a[2], &out);
     println!("prune seconds={:.2}", t0.elapsed().as_secs_f64());
 }

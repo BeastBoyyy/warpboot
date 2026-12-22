@@ -1,0 +1,34 @@
+// How much do faulty machines cost a GPU? Time of one 50,000-step slice in the middle of a workload for N machines that are
+//   identical  copies of the golden run without a fault
+//   latent     faulty, but still on the golden control flow at the checkpoint after the fault
+//   strayed    faulty and off the golden control flow
+// all hit in the same slice. Median of the 9 slices after it.  node bench/coherence.ts [workload=sha256] [slice=60] [counts]
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { openPage } from '../tests/browser.ts';
+import { goldenHead, registerFaults, nativeCampaign, scout, gpuCampaign } from './faultlib.ts';
+import type { Fault } from '../gpu/campaign.ts';
+
+const name = process.argv[2] ?? 'sha256', k0 = Number(process.argv[3] ?? 60), counts = (process.argv[4] ?? '32,256,1024,4096,8192').split(',').map(Number);
+const h = goldenHead(name), end = (k0 + 10) * h.c, dir = 'bench/results/faults';
+const faults: Fault[] = registerFaults(100_000, h.c, 3).map(([s, r, m]) => [k0 * h.c + s, r, m]);
+const latentIds = await scout(name, faults, end), nat = nativeCampaign(name, faults, end);
+// Only machines still running at the end of the window: cls 3 = reached the step limit.
+const running = (i: number) => nat.outcomes[i].cls === 3;
+const latent = faults.filter((_, i) => running(i) && latentIds.has(i)), strayed = faults.filter((_, i) => running(i) && !latentIds.has(i));
+console.log(`${name}: ${latent.length} latent and ${strayed.length} strayed faults still running after 10 slices`);
+const { browser, page } = await openPage({ quiet: true });
+const rows: { mode: string; n: number; ms: number; rate: number }[] = [];
+for (const n of counts) for (const [mode, list] of [['identical', Array.from({ length: n }, (): Fault => [k0 * h.c, 1, 0])], ['latent', latent], ['strayed', strayed]] as [string, Fault[]][]) {
+  if (list.length < n) continue;
+  const r = await gpuCampaign(page, name, list.slice(0, n), { capacity: n, limit: end, early: false });
+  const ms = r.slices.slice(1).map((s) => s.ms).sort((a, b) => a - b)[4];
+  rows.push({ mode, n, ms, rate: n * h.c / ms / 1e3 });
+  console.log(mode, n, `${ms.toFixed(1)} ms`, `${(n * h.c / ms / 1e3).toFixed(0)} M steps/s`);
+}
+await browser.close();
+if (!process.argv[2]) {
+  writeFileSync(`${dir}/coherence.tsv`, 'workload\tmode\tmachines\tms\tmsteps_per_s\n' + rows.map((r) => [name, r.mode, r.n, r.ms.toFixed(2), r.rate.toFixed(0)].join('\t')).join('\n') + '\n');
+  const at = (m: string, n: number) => rows.find((r) => r.mode === m && r.n === n);
+  writeFileSync(`${dir}/coherence.md`, `### Cost of faulty machines on the GPU (${name}, slice ${k0}; ms per 50,000-step slice, M steps/s)\n\n| Machines | Identical | Latent | Strayed |\n|---|---|---|---|\n`
+    + counts.map((n) => `| ${n.toLocaleString('en')} | ${['identical', 'latent', 'strayed'].map((m) => { const r = at(m, n); return r ? `${r.ms.toFixed(0)} ms, ${r.rate.toFixed(0)}` : '—'; }).join(' | ')} |`).join('\n') + '\n');
+} else appendFileSync(`${dir}/coherence-more.tsv`, rows.map((r) => [name, k0, r.mode, r.n, r.ms.toFixed(2), r.rate.toFixed(0)].join('\t')).join('\n') + '\n');
