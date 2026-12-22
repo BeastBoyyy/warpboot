@@ -63,7 +63,9 @@ a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes toget
 | 23 | GitHub API | gpu fault injection emulator; riscv emulator cuda; riscv emulator webgpu; linux gpu emulator riscv; gpu fuzzing emulator riscv; fault injection riscv qemu | GPUOS (above); nothing with fault injection of machines on a GPU |
 | 24-27 | OpenAlex | GPU-accelerated fault injection campaign full system simulator; fault injection operating system emulator running on GPU many instances; SIMT parallel fault simulation of processor software soft errors; massively parallel instruction set simulation GPU fault injection | first 7 of 375, 1,343, 156 and 1,310 results read: faults injected *into* GPUs, or FPGA/QEMU campaigns; none runs the campaign's machines on a GPU |
 | 28-33 | Web search, extended mode, the same idea under other names | SIMD lanes sharing a golden instruction stream; GPU soft-error evaluation of processor software; instruction-level concurrent fault simulation; GPU RTL fault campaigns on RISC-V; GPU concurrent RTL fault simulation; fault campaigns on GPU-hosted virtual machines | concurrent fault simulation of circuits (Ulrich and Baker, 1974; commercial tools today), SimpliFI (ICCAD 2024), InjectV (gem5, arXiv 2606.12011), RTLflow, GEM (GPU RTL simulators, no faults). None runs a campaign's machines on a GPU |
-| - | Semantic Scholar API | 10 queries | all refused (HTTP 429). Not searched. Google Scholar was not searched either (no automated access) |
+| 34-40 | OpenAlex, exact phrases in titles *and abstracts* | (fault injection, soft error, fault simulation, bit flip, ...) AND (GPU, CUDA, OpenCL, SIMT, WebGPU, ...) AND one of: full system / operating system / Linux; instruction set simulator / emulator / virtual machine; RISC-V / processor simulation; campaign and acceleration; divergence / lockstep / golden run / warp. Plus: instruction set or full system simulation AND GPU; concurrent fault simulation AND software | all 141 results listed. Most are about faults *inside* GPUs. New to us: FAST-GP (DATE 2012) and Hu et al. (TCAD 2023), below. None runs whole computers of a campaign on a GPU |
+| 41-46 | Crossref | six title searches on the same idea | first 100 of each listed (672 distinct works together with OpenAlex, filtered by GPU and fault or simulator words to 118 titles; the 12 closest abstracts read): nothing closer |
+| - | Google Scholar, Semantic Scholar (web page and API), DBLP | tried with a script, a browser and the official API | **not searched**: Google Scholar, Semantic Scholar's page and DBLP answer with a check for humans, which we did not try to get around; the Semantic Scholar API refused every request (HTTP 429) |
 
 | Known before us | Where |
 |---|---|
@@ -74,16 +76,19 @@ a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes toget
 | Starting from checkpoints near the fault; where to place them | GemFI (DSN 2014), Dietrich et al. (ICCAD 2023) |
 | Detecting endless loops to cut time-outs | ACTOR (SAFECOMP 2022) |
 | Fault injection into a running Linux kernel | Gu et al. (DSN 2003, 2004); QEMU-based tools (survey: Bekele et al., IEEE Access 2023) |
-| Fault simulation of *circuits* on GPUs, thousands of stimuli in parallel | Schneider et al. (TCAD 2017), RTLflow (ICPP 2022) |
+| Fault simulation of *circuits* on GPUs, thousands of stimuli in parallel | Schneider et al. (TCAD 2017), RTLflow (ICPP 2022, no faults) |
+| Fault injection into RTL compiled to GPU code, with attention to branch divergence | FAST-GP: Bombieri et al. (DATE 2012) |
+| That different faults take different simulation paths and so waste a GPU, grouping faults against that, and balancing the load between CPU and GPU | Hu et al. (TCAD 2023), for gate-level circuits. **The closest work to our split.** They group faults by circuit structure; we compare the program counter of a running computer with the golden run |
 | An instruction-set simulator on a GPU, one thread per simulated core | Pinto et al. (CCGrid 2011), Raghav et al. (GPGPU-5 2012), SIMTSim (TACO 2026), and the Linux emulators above |
 | Regrouping GPU threads by program position | Fung et al. (MICRO 2007), in hardware |
 
 What we did not find in any of these: a campaign whose faulty *whole machines* run on a GPU; a measurement of how far
-latent and strayed faulty runs keep SIMT lanes together; or a campaign split between CPU and GPU by that property. The
+latent and strayed runs of software keep SIMT lanes together; or a campaign split between CPU and GPU by that property. Using CPU and GPU together for fault simulation, and grouping
+faults against divergence, is *not* new as such: Hu et al. do both for circuits. The
 wording in the README and the paper is "we did not find", with the gaps above stated.
 
 Every reference in `paper/refs.bib` that has a DOI was checked against Crossref (title, authors, venue, year). GangES was
-read; the others were read as abstracts, summaries or search excerpts only, a few by title.
+read; the others (FAST-GP and Hu et al. too) were read as abstracts, summaries or search excerpts only, a few by title.
 
 ## Paper or technical report?
 
@@ -95,6 +100,6 @@ measurement and a method we did not find elsewhere, both backed by our own data:
 2. a campaign engine that splits the runs between CPU and GPU by that property, and the bound `1/(1 - latent share)` on its gain.
 
 What speaks against overrating it: the speedup is modest (1.2x for register flips, 2.8x for memory flips, against our own CPU interpreter), measured on one laptop; every other
-ingredient (early stops, pruning, checkpoints, the observation that faulty copies are nearly identical) is known and cited; and two databases
+ingredient (early stops, pruning, checkpoints, the observation that faulty copies are nearly identical) is known and cited; CPU + GPU fault simulation that groups faults against divergence exists for circuits; and Google Scholar, Semantic Scholar and DBLP
 could not be searched. The paper is a preprint that nobody has reviewed. For a conference it would need more GPUs, longer programs, a faster CPU baseline
-(binary translation) and a manual search of Google Scholar and Semantic Scholar.
+(binary translation) and a search of Google Scholar and Semantic Scholar by hand.
