@@ -171,7 +171,19 @@ fn ram_wr(off: u32, w: u32) {
     } else if (k >= P.pool_pages) { s_HALT = HALT_OOM; return; }
     let src = i & ~1023u;
     let dst = P.pool_base + (k << 10u);
-    for (var j = 0u; j < 1024u; j++) { ram[dst + j] = ram[src + j]; }
+    // 16 loads in flight at a time: one by one, each would wait for the last
+    for (var j = 0u; j < 1024u; j += 16u) {
+      let s = src + j;
+      let d = dst + j;
+      let w0 = ram[s + 0u]; let w1 = ram[s + 1u]; let w2 = ram[s + 2u]; let w3 = ram[s + 3u];
+      let w4 = ram[s + 4u]; let w5 = ram[s + 5u]; let w6 = ram[s + 6u]; let w7 = ram[s + 7u];
+      let w8 = ram[s + 8u]; let w9 = ram[s + 9u]; let w10 = ram[s + 10u]; let w11 = ram[s + 11u];
+      let w12 = ram[s + 12u]; let w13 = ram[s + 13u]; let w14 = ram[s + 14u]; let w15 = ram[s + 15u];
+      ram[d + 0u] = w0; ram[d + 1u] = w1; ram[d + 2u] = w2; ram[d + 3u] = w3;
+      ram[d + 4u] = w4; ram[d + 5u] = w5; ram[d + 6u] = w6; ram[d + 7u] = w7;
+      ram[d + 8u] = w8; ram[d + 9u] = w9; ram[d + 10u] = w10; ram[d + 11u] = w11;
+      ram[d + 12u] = w12; ram[d + 13u] = w13; ram[d + 14u] = w14; ram[d + 15u] = w15;
+    }
     pmap[s_PMAP_BASE + (off >> 12u)] = k + 1u;
     i = dst + ((off >> 2u) & 1023u);
   }

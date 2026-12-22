@@ -10,6 +10,7 @@ struct C {
   steps: u32,                  // steps every running machine must have done by now; fewer = asleep or stalled for good
   last: u32,                   // 1: step limit reached, release everything
   capacity: u32,
+  offload: u32,                // 1: machines that left the golden control flow are handed to the CPU
   idle_cycles: u32,            // guest time per slice above which the machine was asleep nearly all the time
 }
 @group(0) @binding(0) var<storage, read_write> st: array<u32>;
@@ -72,7 +73,10 @@ fn check(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid
   // Asleep for two whole slices: every process waits, and no more input will come. The run is over.
   var idle = 0u;
   if (st[s + S_CYCLE_LO] - st[s + S_CK_CYCLE] > U.idle_cycles) { idle = st[s + S_IDLE] + 1u; }
-  let ended = idle >= 2u || st[s + S_HALT] != 0u || st[s + S_STEPS] != U.steps || U.last != 0u;
+  let finished = idle >= 2u || st[s + S_HALT] != 0u || st[s + S_STEPS] != U.steps || U.last != 0u;
+  var stray = false;
+  if (U.offload != 0u && !finished) { stray = U.k == NONE || st[s + S_PC] != gold[U.k * S_WORDS + S_PC]; }
+  let ended = finished || stray;
   if (ended || U.k == NONE) {
     if (lid == 0u) { atomicStore(&diff_state, 1u); }
   } else {
@@ -113,7 +117,7 @@ fn check(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid
   var h = 0u;
   if (ended) { h = 0x811c9dc5u; for (var i = 0u; i < S_RAM_BASE; i++) { h = (h ^ st[s + i]) * 0x01000193u; } }
   let r = wid.x * 8u;
-  res[r] = atomicLoad(&diff_state) | (atomicLoad(&diff_tx) << 1u) | (select(0u, 1u, ended) << 2u) | (select(0u, 1u, idle >= 2u) << 3u);
+  res[r] = atomicLoad(&diff_state) | (atomicLoad(&diff_tx) << 1u) | (select(0u, 1u, ended) << 2u) | (select(0u, 1u, idle >= 2u) << 3u) | (select(0u, 1u, stray) << 4u);
   res[r + 1u] = atomicLoad(&diff_pages);
   res[r + 2u] = st[s + S_HALT];
   res[r + 3u] = st[s + S_STEPS];

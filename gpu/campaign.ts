@@ -34,6 +34,8 @@ export interface CampaignOptions {
   limit: number;             // steps after which a machine counts as hung (multiple of the checkpoint interval)
   early?: boolean;           // stop machines that converged with the golden run (default true)
   order?: 'sorted' | 'compact';  // sorted: machines off the golden path are grouped apart, by pc (default)
+  offload?: (ids: number[]) => void;  // give machines that left the golden control flow (or found no room) to the CPU
+  ready?: () => Promise<Fault[]>;  // called when everything is compiled and uploaded; returns the faults to run
   log?: number;              // print progress every `log` slices
 }
 
@@ -60,13 +62,14 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
   const bindOf = (p: GPUComputePipeline, use: number[]) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: use.map((binding) => ({ binding, resource: { buffer: all[binding] } })) });
   const joinBind = bindOf(join, [0, 2, 3, 4, 6, 7]), checkBind = bindOf(check, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
   const pass = (p: GPUComputePipeline, b: GPUBindGroup, n: number, k: number, steps: number, end: number, after?: (e: GPUCommandEncoder) => void) => {
-    device.queue.writeBuffer(uni, 0, new Uint32Array([n, k, g.pages, g.k, g.base.length, np, steps, end, o.capacity, IDLE_FACTOR * g.c]));
+    device.queue.writeBuffer(uni, 0, new Uint32Array([n, k, g.pages, g.k, g.base.length, np, steps, end, o.capacity, o.offload ? 1 : 0, IDLE_FACTOR * g.c]));
     const enc = device.createCommandEncoder(), ps = enc.beginComputePass();
     ps.setPipeline(p); ps.setBindGroup(0, b); ps.dispatchWorkgroups(n); ps.end();
     after?.(enc);
     device.queue.submit([enc.finish()]);
   };
 
+  if (o.ready) { await device.queue.onSubmittedWorkDone(); faults = await o.ready(); }
   const outcomes: Outcome[] = new Array(faults.length);
   const slices: Slice[] = [];
   let todo = faults.map((_, i) => i).sort((a, b) => faults[a][0] - faults[b][0]);
@@ -103,6 +106,7 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
       read.unmap();
       const goldPc = k <= last ? g.states[k * S.WORDS + S.PC] : NONE;
       const keep: typeof active = [], text: { id: number; slot: number; len: number }[] = [];
+      const off: number[] = [];
       let steps = 0, strayed = 0, ownPages = 0;
       active.forEach((a, i) => {
         const [flags, pages, halt, did, apc, hash, txh, own] = r.subarray(i * 8, i * 8 + 8);
@@ -114,11 +118,13 @@ export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[],
           return;
         }
         slots.push(a.slot);
+        if (flags & 16) { off.push(a.id); return; }
         if (halt === OOM) { again.push(a.id); return; }
         const cls = halt === SHUTDOWN ? (flags & 2 ? DIFF_OUTPUT : SAME_OUTPUT) : halt === HALT_LOOP ? LOOP : halt || did !== end ? STUCK : flags & 8 ? IDLE : LIMIT;
         outcomes[a.id] = { cls, step: did, hash, out: '' };
         if (cls !== SAME_OUTPUT) text.push({ id: a.id, slot: a.slot, len: Math.min(txh, TX_BYTES) });
       });
+      if (o.offload) { off.push(...again.splice(0)); if (off.length) o.offload(off); }
       if (text.length) { // console output of the machines that ended differently
         const buf = device.createBuffer({ size: text.length * TXROW, usage: Us.MAP_READ | Us.COPY_DST });
         const enc = device.createCommandEncoder();

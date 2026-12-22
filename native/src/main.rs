@@ -4,10 +4,11 @@
 //   prep   <machine.bin> <out.bin> <command line>     boot to the shell prompt and type the line
 //   record <machine.bin> <golden.bin> <C> <maxsteps>  golden run with a checkpoint every C steps (also read by the GPU)
 //   campaign <golden.bin> <faults.bin> <out.bin> <limit> <threads> [noearly]   fault-injection campaign
+//   serve    <golden.bin> <faults.bin> <out.bin> <limit> <threads>             the CPU half of a CPU + GPU campaign
 // Files are little-endian u32 words. machines.bin: "WBM1", count, ramWords, then per machine: state, IO, RAM.
 mod machine;
 use machine::*;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed}, Condvar, Mutex};
 use std::time::Instant;
 
 fn rd(p: &str) -> Vec<u32> { std::fs::read(p).unwrap_or_else(|e| panic!("{p}: {e}")).chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect() }
@@ -74,74 +75,147 @@ fn tx(io: &[u32], n: u32) -> Vec<u8> { (0..n.min(TX_BYTES)).map(|i| (io[DATA + (
 /// State words that take part in the comparison (all but host bookkeeping).
 fn same(a: &[u32; WORDS], b: &[u32; WORDS]) -> bool { (0..WORDS).all(|i| matches!(i, RAM_BASE | IO_BASE | LAST_STEPS | PMAP_BASE) || a[i] == b[i]) }
 
+// Outcomes (the same numbers in gpu/campaign.ts); LATENT and STRAY are answers of a scout, not outcomes.
+const VANISHED: u32 = 0; const SAME: u32 = 1; const DIFF: u32 = 2; const LIMIT: u32 = 3; const STUCK: u32 = 4; const IDLE: u32 = 5; const LOOP: u32 = 6;
+const LATENT: u32 = 100; const STRAY: u32 = 101;
+struct Outcome { id: usize, class: u32, step: u32, hash: u32, prv: u32, pc: u32, out: Vec<u8> }
+
+struct Campaign { g: Golden, f: Vec<u32>, limit: u32, early: bool, gold: Vec<u8>, steps: AtomicU64 }
+impl Campaign {
+    fn new(golden: &str, faults: &str, limit: &str, early: bool) -> Self {
+        let g = Golden::load(golden);
+        let gold = tx(&g.io, g.states[g.states.len() - 1][TXH]);
+        Campaign { g, f: rd(faults), limit: limit.parse().unwrap(), early, gold, steps: AtomicU64::new(0) }  // faults: step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask
+    }
+    fn len(&self) -> usize { self.f.len() / 3 }
+}
+struct Worker<'a> { c: &'a Campaign, m: Machine, cur: Vec<u32> }  // cur: golden page now in RAM
+impl<'a> Worker<'a> {
+    fn new(c: &'a Campaign) -> Self {
+        let mut m = Machine::new(c.g.states[0], c.g.io.clone(), c.g.base.clone());
+        m.campaign = c.early;
+        Worker { c, m, cur: vec![0; c.g.pages] }
+    }
+    /// One fault from its golden checkpoint to its outcome; a scout stops at the first checkpoint after the fault.
+    fn run(&mut self, id: usize, scout: bool) -> Outcome {
+        let (c, g, m, cur) = (self.c, &self.c.g, &mut self.m, &mut self.cur);
+        let last = g.states.len() - 1;
+        let (at, reg, mask) = (c.f[id * 3], c.f[id * 3 + 1] as usize, c.f[id * 3 + 2]);
+        let mut k = (at / g.c) as usize;
+        for p in 0..g.pages {
+            let want = g.pmaps[k * g.pages + p];
+            if m.dirty[p] || cur[p] != want { m.ram[p * PW..(p + 1) * PW].copy_from_slice(g.page(k, p)); cur[p] = want; m.dirty[p] = false; }
+        }
+        m.flush();
+        m.s = g.states[k];
+        m.io.copy_from_slice(&g.io); m.io[TX_HEAD] = m.s[TXH]; m.io[RX_TAIL] = m.s[RXT];
+        let mut done = m.run(at % g.c) as u64;
+        let (prv, pc) = (m.s[PRIV], m.s[PC]);   // where the fault hits
+        if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); }
+        let mut step = at;
+        let (mut idle, mut ck) = (0, g.states[k][CYCLE]);
+        let class = loop {
+            let want = g.c - step % g.c;
+            let did = m.run(want);
+            done += did as u64; step += did;
+            if m.s[HALT] == HALT_SHUTDOWN { break if tx(&m.io, m.s[TXH]) == c.gold { SAME } else { DIFF }; }
+            if m.s[HALT] == HALT_LOOP { break LOOP; }
+            if m.s[HALT] != 0 || did < want { break STUCK; }
+            k += 1;
+            // Asleep for two whole slices: every process waits, and no more input will come. The run is over.
+            idle = if m.s[CYCLE].wrapping_sub(ck) > 25 * g.c { idle + 1 } else { 0 };
+            ck = m.s[CYCLE];
+            if c.early && idle >= 2 { break IDLE; }
+            if c.early && k <= last && same(&m.s, &g.states[k]) && tx(&m.io, m.s[TXH]) == c.gold[..m.s[TXH] as usize]
+                && (0..g.pages).all(|p| (!m.dirty[p] && cur[p] == g.pmaps[k * g.pages + p]) || m.ram[p * PW..(p + 1) * PW] == *g.page(k, p)) { break VANISHED; }
+            if step >= c.limit { break LIMIT; }
+            if scout { break if k <= last && m.s[PC] == g.states[k][PC] { LATENT } else { STRAY }; }
+        };
+        c.steps.fetch_add(done, Relaxed);
+        Outcome { id, class, step, hash: fnv(&m.s[..79]), prv, pc, out: if class >= 2 && class < LATENT { tx(&m.io, m.s[TXH]) } else { vec![] } }
+    }
+}
+fn save(p: &str, res: &mut Vec<Outcome>, with_id: bool) -> [u32; 7] {
+    res.sort_by_key(|r| r.id);
+    let mut count = [0; 7];
+    let mut w = vec![];
+    for r in res {
+        count[r.class as usize] += 1;
+        if with_id { w.push(r.id as u32); }
+        w.extend([r.class, r.step, r.hash, r.prv, r.pc, r.out.len() as u32]);
+        r.out.resize((r.out.len() + 3) & !3, 0);
+        w.extend(r.out.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+    }
+    wr(p, &w);
+    count
+}
+
+/// campaign: every fault on the CPU.
 fn campaign(a: &[String]) {
-    let g = Golden::load(&a[0]);
-    let f = rd(&a[1]);                    // step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask
-    let limit: u32 = a[3].parse().unwrap();
+    let c = Campaign::new(&a[0], &a[1], &a[3], a.get(5).is_none());
     let threads: usize = a[4].parse().unwrap();
-    let early = a.get(5).map(|s| s != "noearly").unwrap_or(true);
-    let n = f.len() / 3;
-    let last = g.states.len() - 1;
-    let gold = tx(&g.io, g.states[last][TXH]);
     let next = AtomicUsize::new(0);
-    let steps = AtomicU64::new(0);
     let t0 = Instant::now();
-    let mut res: Vec<(usize, u32, u32, u32, Vec<u8>, u32, u32)> = std::thread::scope(|sc| {
+    let mut res: Vec<Outcome> = std::thread::scope(|sc| (0..threads).map(|_| sc.spawn(|| {
+        let mut w = Worker::new(&c);
+        let mut out = vec![];
+        loop { let i = next.fetch_add(1, Relaxed); if i >= c.len() { break out; } out.push(w.run(i, false)); }
+    })).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect());
+    let secs = t0.elapsed().as_secs_f64();
+    let n = save(&a[2], &mut res, false);
+    let s = c.steps.load(Relaxed);
+    println!("campaign faults={} threads={threads} early={} seconds={secs:.2} steps={s} MIPS={:.0} faults_per_s={:.1} vanished={} same_output={} diff_output={} limit={} other={} idle={} loop={}",
+        c.len(), c.early, s as f64 / secs / 1e6, c.len() as f64 / secs, n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
+}
+
+/// serve: the CPU half of a campaign shared with a GPU (bench/faultlib.ts hybridCampaign). Scouts every fault, prints
+/// the latent ones ("latent id id ..."), runs the strays, and takes further strays from stdin (one id per line, then
+/// EOF). Writes the outcomes it found, each with its id.
+fn serve(a: &[String]) {
+    let c = Campaign::new(&a[0], &a[1], &a[3], true);
+    let threads: usize = a[4].parse().unwrap();
+    println!("ready");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();  // "go": loading files is not part of the measured time
+    let queue = (Mutex::new((Vec::<usize>::new(), false)), Condvar::new());
+    let next = AtomicUsize::new(0);
+    let latent = Mutex::new((Vec::<usize>::new(), 0usize));
+    let mut res: Vec<Outcome> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..threads).map(|_| sc.spawn(|| {
-            let mut m = Machine::new(g.states[0], g.io.clone(), g.base.clone());
-            m.campaign = early;
-            let mut cur = vec![0u32; g.pages];   // golden page now in RAM, MAX = modified
-            let mut out = vec![];
+            let mut w = Worker::new(&c);
+            let (mut out, mut lat, mut stray) = (vec![], vec![], vec![]);
             loop {
                 let i = next.fetch_add(1, Relaxed);
-                if i >= n { break; }
-                let (at, reg, mask) = (f[i * 3], f[i * 3 + 1] as usize, f[i * 3 + 2]);
-                let mut k = (at / g.c) as usize;
-                for p in 0..g.pages {
-                    let want = g.pmaps[k * g.pages + p];
-                    if m.dirty[p] || cur[p] != want { m.ram[p * PW..(p + 1) * PW].copy_from_slice(g.page(k, p)); cur[p] = want; m.dirty[p] = false; }
-                }
-                m.flush();
-                m.s = g.states[k];
-                m.io.copy_from_slice(&g.io); m.io[TX_HEAD] = m.s[TXH]; m.io[RX_TAIL] = m.s[RXT];
-                let r = at % g.c;
-                let mut done = m.run(r) as u64;
-                let (prv, pc) = (m.s[PRIV], m.s[PC]);   // where the fault hits
-                if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); }
-                let mut step = at;
-                let class;
-                let (mut idle, mut ck) = (0, g.states[k][CYCLE]);
-                loop {
-                    let want = g.c - step % g.c;
-                    let did = m.run(want);
-                    done += did as u64; step += did; 
-                    if m.s[HALT] == HALT_SHUTDOWN { class = if tx(&m.io, m.s[TXH]) == gold { 1 } else { 2 }; break; }
-                    if m.s[HALT] == HALT_LOOP { class = 6; break; }
-                    if m.s[HALT] != 0 || did < want { class = 4; break; }
-                    k += 1;
-                    // Asleep for two whole slices: every process waits, and no more input will come. The run is over.
-                    idle = if m.s[CYCLE].wrapping_sub(ck) > 25 * g.c { idle + 1 } else { 0 };
-                    ck = m.s[CYCLE];
-                    if early && idle >= 2 { class = 5; break; }
-                    if early && k <= last && same(&m.s, &g.states[k]) && tx(&m.io, m.s[TXH]) == gold[..m.s[TXH] as usize]
-                        && (0..g.pages).all(|p| (!m.dirty[p] && cur[p] == g.pmaps[k * g.pages + p]) || m.ram[p * PW..(p + 1) * PW] == *g.page(k, p)) { class = 0; break; }
-                    if step >= limit { class = 3; break; }
-                }
-                steps.fetch_add(done, Relaxed);
-                out.push((i, class, step, fnv(&m.s[..79]), if class >= 2 { tx(&m.io, m.s[TXH]) } else { vec![] }, prv, pc));
+                if i >= c.len() { break; }
+                let r = w.run(i, true);
+                match r.class { LATENT => lat.push(i), STRAY => stray.push(i), _ => out.push(r) }
+            }
+            { let mut q = queue.0.lock().unwrap(); q.0.extend(stray); queue.1.notify_all(); }
+            {
+                let mut l = latent.lock().unwrap();
+                l.0.extend(lat); l.1 += 1;
+                if l.1 == threads { println!("latent{}", l.0.iter().map(|i| format!(" {i}")).collect::<String>()); }
+            }
+            loop {
+                let mut q = queue.0.lock().unwrap();
+                while q.0.is_empty() && !q.1 { q = queue.1.wait(q).unwrap(); }
+                let Some(i) = q.0.pop() else { break };
+                drop(q);
+                out.push(w.run(i, false));
             }
             out
         })).collect();
+        for l in std::io::stdin().lines() {
+            let ids: Vec<usize> = l.unwrap().split_whitespace().map(|x| x.parse().unwrap()).collect();
+            queue.0.lock().unwrap().0.extend(ids);
+            queue.1.notify_all();
+        }
+        queue.0.lock().unwrap().1 = true;
+        queue.1.notify_all();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    let secs = t0.elapsed().as_secs_f64();
-    res.sort_by_key(|r| r.0);
-    let mut count = [0; 7];
-    let mut w = vec![];
-    for r in &res { count[r.1 as usize] += 1; w.extend([r.1, r.2, r.3, r.5, r.6, r.4.len() as u32]); let mut b = r.4.clone(); while b.len() % 4 != 0 { b.push(0) } w.extend(b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap()))); }
-    wr(&a[2], &w);
-    let s = steps.load(Relaxed);
-    println!("campaign faults={n} threads={threads} early={early} seconds={secs:.2} steps={s} MIPS={:.0} faults_per_s={:.1} vanished={} same_output={} diff_output={} limit={} other={} idle={} loop={}", s as f64 / secs / 1e6, n as f64 / secs, count[0], count[1], count[2], count[3], count[4], count[5], count[6]);
+    save(&a[2], &mut res, true);
+    println!("done steps={}", c.steps.load(Relaxed));
 }
 
 /// Boot to the shell prompt, drain the console, type a line: the start state of a workload's golden run.
@@ -183,6 +257,7 @@ fn main() {
         "prep" => prep(&a[1..]),
         "record" => record(&a[1..]),
         "campaign" => campaign(&a[1..]),
+        "serve" => serve(&a[1..]),
         c => panic!("unknown command {c}"),
     }
 }

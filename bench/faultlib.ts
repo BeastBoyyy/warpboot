@@ -1,5 +1,6 @@
 // Shared by the fault-injection benches and tests: fault lists, the native campaign, the GPU campaign in a page.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import type { Fault, Outcome, Slice, CampaignOptions } from '../gpu/campaign.ts';
@@ -19,28 +20,65 @@ export function registerFaults(n: number, total: number, seed: number): Fault[] 
 }
 
 export interface NativeOutcome extends Outcome { priv: number; pc: number }
+function readOutcomes(file: string, withId = false): NativeOutcome[] {
+  const b = readFileSync(file), w = new Uint32Array(b.buffer, b.byteOffset, b.length / 4), outcomes: NativeOutcome[] = [];
+  for (let o = 0, n = 0; o < w.length; n++) {
+    const id = withId ? w[o++] : n, len = w[o + 5];
+    outcomes[id] = { cls: w[o], step: w[o + 1], hash: w[o + 2], priv: w[o + 3], pc: w[o + 4], out: b.toString('latin1', (o + 6) * 4, (o + 6) * 4 + len) };
+    o += 6 + Math.ceil(len / 4);
+  }
+  return outcomes;
+}
 export function nativeCampaign(name: string, faults: Fault[], limit: number, threads = 16, early = true): { outcomes: NativeOutcome[]; line: string; seconds: number; steps: number } {
   const f = `build/native/${name}.${threads}.faults`, out = `build/native/${name}.${threads}.out`;
   writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
   const line = execFileSync(NATIVE, ['campaign', `build/native/${name}.gold`, f, out, String(limit), String(threads), ...(early ? [] : ['noearly'])], { encoding: 'utf8' }).trim();
-  const b = readFileSync(out), w = new Uint32Array(b.buffer, b.byteOffset, b.length / 4), outcomes: NativeOutcome[] = [];
-  for (let o = 0; o < w.length;) {
-    const len = w[o + 5];
-    outcomes.push({ cls: w[o], step: w[o + 1], hash: w[o + 2], priv: w[o + 3], pc: w[o + 4], out: b.toString('latin1', (o + 6) * 4, (o + 6) * 4 + len) });
-    o += 6 + Math.ceil(len / 4);
-  }
-  return { outcomes, line, seconds: Number(/seconds=([\d.]+)/.exec(line)![1]), steps: Number(/steps=(\d+)/.exec(line)![1]) };
+  return { outcomes: readOutcomes(out), line, seconds: Number(/seconds=([\d.]+)/.exec(line)![1]), steps: Number(/steps=(\d+)/.exec(line)![1]) };
 }
 
-export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: Omit<CampaignOptions, 'poolPages'> & { poolPages?: number }): Promise<{ outcomes: Outcome[]; slices: Slice[]; seconds: number; sweeps: number; steps: number }> {
+export interface GpuResult { outcomes: Outcome[]; slices: Slice[]; seconds: number; sweeps: number; steps: number }
+/** Runs the campaign in the page. `ids`: only these faults; `offload`: strays go to window.offload (hybridCampaign). */
+export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: Omit<CampaignOptions, 'poolPages' | 'offload'> & { poolPages?: number; offload?: boolean }): Promise<GpuResult> {
   return page.evaluate(async ([name, faults, o]) => {
     const { getDevice } = await import('/gpu/device.ts' as string);
     const { runCampaign, parseGolden } = await import('/gpu/campaign.ts' as string);
     const device: GPUDevice = await getDevice();
     const g = parseGolden(new Uint32Array(await (await fetch(`/build/native/${name}.gold`)).arrayBuffer()));
     const poolPages = o.poolPages ?? Math.floor((Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) - g.base.byteLength) / 4096);
-    try { return await runCampaign(device, g, faults, { ...o, poolPages }); } finally { device.destroy(); }
+    const w = window as any;
+    try { return await runCampaign(device, g, faults, { ...o, poolPages, offload: o.offload ? (ids: number[]) => void w.offload(ids) : undefined, ready: w.gpuReady }); } finally { device.destroy(); }
   }, [name, faults, o] as const);
+}
+
+/**
+ * CPU + GPU: the CPU scouts every fault up to the next checkpoint and runs whatever leaves the golden control flow;
+ * the GPU carries the latent faults, which still execute the golden instruction stream on wrong data. Machines are
+ * handed over by fault number only and re-run from their checkpoint (runs are deterministic).
+ */
+export async function hybridCampaign(page: Page, name: string, faults: Fault[], o: { capacity: number; limit: number; threads?: number; log?: number }): Promise<{ outcomes: Outcome[]; seconds: number; scoutSeconds: number; gpuSeconds: number; latent: number; offloaded: number; gpuSteps: number; cpuSteps: number; slices: Slice[]; latentIds: Set<number> }> {
+  const f = `build/native/${name}.h.faults`, out = `build/native/${name}.h.out`;
+  writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
+  const p = spawn(NATIVE, ['serve', `build/native/${name}.gold`, f, out, String(o.limit), String(o.threads ?? 16)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines = createInterface({ input: p.stdout })[Symbol.asyncIterator]();
+  await lines.next(); // ready
+  let latent: number[] = [], offloaded = 0, t0 = 0, scoutSeconds = 0;
+  await page.exposeFunction('offload', (ids: number[]) => { offloaded += ids.length; p.stdin.write(ids.map((i) => latent[i]).join(' ') + '\n'); });
+  // Shaders are compiled and the golden run is on the GPU: start the clock, scout, and hand over the latent faults.
+  await page.exposeFunction('gpuReady', async () => {
+    t0 = performance.now();
+    p.stdin.write('go\n');
+    latent = (await lines.next()).value!.split(' ').slice(1).map(Number);
+    scoutSeconds = (performance.now() - t0) / 1000;
+    return latent.map((i) => faults[i]);
+  });
+  const g = await gpuCampaign(page, name, [], { capacity: o.capacity, limit: o.limit, offload: true, log: o.log });
+  const gpuSeconds = (performance.now() - t0) / 1000;
+  p.stdin.end();
+  const cpuSteps = Number(/steps=(\d+)/.exec((await lines.next()).value!)![1]);
+  const seconds = (performance.now() - t0) / 1000;
+  const outcomes: Outcome[] = readOutcomes(out, true);
+  g.outcomes.forEach((x, i) => { if (x) outcomes[latent[i]] = x; });
+  return { outcomes, seconds, scoutSeconds, gpuSeconds, latent: latent.length, offloaded, gpuSteps: g.steps, cpuSteps, slices: g.slices, latentIds: new Set(latent) };
 }
 
 /** Every outcome (class, step, output, final state) of two campaigns over the same faults must agree. */
@@ -48,4 +86,24 @@ export function mismatches(a: Outcome[], b: Outcome[]): number[] {
   const bad: number[] = [];
   a.forEach((x, i) => { const y = b[i]; if (x.cls !== y.cls || x.step !== y.step || x.out !== y.out || (x.cls !== 0 && x.hash !== y.hash)) bad.push(i); });
   return bad;
+}
+
+/**
+ * What the fault did, seen from outside the machine:
+ *   vanished  the machine became identical to the golden run
+ *   masked    output identical, internal state differed to the end
+ *   sdc       ran to the end, no error reported, wrong output (silent data corruption)
+ *   crash     the program was killed or reported an error
+ *   kernel    the kernel reported a bug (oops, BUG, panic)
+ *   hang      no end within twice the golden run, a proven endless trap loop, or asleep for good
+ */
+export type Category = 'vanished' | 'masked' | 'sdc' | 'crash' | 'kernel' | 'hang';
+export function category(o: Outcome): Category {
+  if (o.cls === 0) return 'vanished';
+  if (o.cls === 1) return 'masked';
+  if (/Oops|BUG|Kernel panic|Unable to handle|Internal error|end trace|WARNING:|INFO: |Bad page/.test(o.out)) return 'kernel';
+  const failed = /Segmentation fault|Illegal instruction|Bus error|Aborted|Trace\/breakpoint|Killed|not found|error|can't|exit [1-9]|result WRONG|Terminated/i.test(o.out);
+  if (failed) return 'crash';
+  if (o.cls === 2) return 'sdc';
+  return 'hang';
 }
