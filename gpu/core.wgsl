@@ -45,7 +45,10 @@ var<private> PTF: array<u32, 16>;
 var<private> CTXF: u32;               // tag bits of the current context for fetches and for data
 var<private> CTXD: u32;
 
-fn tlb_drop(first: u32, end: u32) { for (var i = first; i < end; i++) { TT[i * 64u + LID] = 0u; } }
+var<private> F_TAG: u32;              // copy of the fetch entry used last: most fetches stay in its page
+var<private> F_BASE: u32;
+
+fn tlb_drop(first: u32, end: u32) { F_TAG = 0u; for (var i = first; i < end; i++) { TT[i * 64u + LID] = 0u; } }
 fn tlb_flush() {
   tlb_drop(0u, TLB_N);
   for (var i = 0u; i < 16u; i++) { PTF[i] = 0u; }
@@ -588,17 +591,21 @@ fn exec() -> bool {
   exc = NONE;
   stall = false;
   let ft = (pc >> 12u) | CTXF;
-  let fe = (TLB_FETCH + ((pc >> 12u) & 3u)) * 64u + LID;
-  if (TT[fe] != ft) {
-    tlb_fill(pc, ACC_FETCH, fe, ft);
+  if (F_TAG != ft) {
+    let fe = (TLB_FETCH + ((pc >> 12u) & 3u)) * 64u + LID;
     if (TT[fe] != ft) {
-      _ = translate(pc, ACC_FETCH);
-      raise(1u, pc);  // no fault: not RAM
-      trap(exc, tval); tick();
-      return true;
+      tlb_fill(pc, ACC_FETCH, fe, ft);
+      if (TT[fe] != ft) {
+        _ = translate(pc, ACC_FETCH);
+        raise(1u, pc);  // no fault: not RAM
+        trap(exc, tval); tick();
+        return true;
+      }
     }
+    F_TAG = ft;
+    F_BASE = TB[fe];
   }
-  let inst = ram[TB[fe] + ((pc & 0xfffu) >> 2u)];
+  let inst = ram[F_BASE + ((pc & 0xfffu) >> 2u)];
 
   let op = inst & 0x7fu;
   let f3 = (inst >> 12u) & 7u;

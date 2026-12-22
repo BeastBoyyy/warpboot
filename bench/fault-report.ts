@@ -62,7 +62,7 @@ const privRows: string[] = [];
 for (const d of data.filter((x) => x.kind === 'reg')) {
   const h = goldenHead(d.name), all = registerFaults(d.samples, h.total, 1), p = prune(d.name, all), cls = new Map(p.from.map((f, j) => [f, d.rows[j].class]));
   const a = [[0, 0], [0, 0]];
-  all.forEach((f, i) => { const c = cls.get(i) ?? 'vanished', side = p.priv[i] === 0 ? 0 : 1, r = reg[f[1]]; a[side][0]++; r[0]++; if (c === 'sdc') r[1]++; if (fatal(c)) { a[side][1]++; r[2]++; } });
+  all.forEach((f, i) => { const c = cls.get(i) ?? (p.how[i] === 1 ? 'masked' : 'vanished'), side = p.priv[i] === 0 ? 0 : 1, r = reg[f[1]]; a[side][0]++; r[0]++; if (c === 'sdc') r[1]++; if (fatal(c)) { a[side][1]++; r[2]++; } });
   u = [u[0] + a[0][0], u[1] + a[0][1]]; k = [k[0] + a[1][0], k[1] + a[1][1]];
   const ci = (v: number[]) => { const [l, q] = wilson(v[1], v[0]); return `${pc(v[1] / v[0])}% (${pc(l)}–${pc(q)})`; };
   privRows.push(`| ${d.name} | ${pc(a[0][0] / d.samples, 0)}% | ${ci(a[0])} | ${ci(a[1])} |`);
@@ -125,7 +125,7 @@ const page = (w: number, h: number, body: string) => `<svg xmlns="http://www.w3.
 }
 if (existsSync(`${dir}/coherence.tsv`)) { // Time of one 50,000-step slice against the machines in it
   const c = tsv(`${dir}/coherence.tsv`), W = 620, H = 360, L = 60, R = 120, T = 24, B = 48;
-  const modes: [string, string, string][] = [['identical', '#257de0', 'identical'], ['strayed', '#f47230', 'strayed'], ['latent', '#00b894', 'latent']];
+  const modes: [string, string, string][] = [['identical', '#257de0', 'identical'], ['strayed', '#f47230', 'strayed'], ['mixed', '#00b894', 'as they come'], ['latent', '#f2a600', 'latent']];
   const ns = [...new Set(c.map((r) => +r.machines))].sort((a, b) => a - b), ymax = Math.max(...c.map((r) => +r.ms)) * 1.05;
   const X = (n: number) => L + (Math.log2(n) - Math.log2(ns[0])) / (Math.log2(ns[ns.length - 1]) - Math.log2(ns[0])) * (W - L - R), Y = (v: number) => H - B - v / ymax * (H - B - T);
   const step = [50, 100, 200, 250, 500, 1000].find((s) => ymax / s <= 6) ?? 2000;

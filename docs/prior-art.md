@@ -22,6 +22,7 @@ are listed with what they returned. Repository facts below come from each projec
 | **rvc** (pimaker, 2021) | HLSL pixel shader in VRChat/Unity (Custom Render Texture) | 5.13, Sv32 MMU | one | — | MIT |
 | **ShaderEmu** (MichaelMoroz, 2026) | D3D11 pixel shader (VRChat); also a desktop compute-shader mode | 5.17 NOMMU (MMU build "no longer supported"), emulator answers SBI itself | one machine, 256 cores used as workers | — | MIT |
 | **LinuxOnCUDA / Chimera** (2026) | CUDA (NVIDIA only, native) | 6.6.35 **NOMMU** | ~450–480 isolated machines on an RTX 3060 Ti (16 MB each, VRAM bound); shared read-only prefix | GPU and CPU boot logs byte-identical | GPL-3.0 |
+| **GPUOS** (mirror2008, 2026; found 2026-12-22) | OpenCL (Intel Arc A770) | 6.1.14 NOMMU | `--vms N`: its README reports 448 machines, 16 MB each | — | MIT |
 | **Vertigo** (2026) | CUDA | one SMP Linux | thousands of harts in **one** machine | — | GPL-3.0 |
 | **risky-v** (Vogtinator) | GLSL | goal: boot Linux | one | — | — |
 | **mini-rv32ima** (cnlohr) | C on the CPU | NOMMU | one | — | MIT |
@@ -49,15 +50,35 @@ are listed with what they returned. Repository facts below come from each projec
 No code from these projects was read while writing ours or copied into this repository; they are credited in
 the README's "Prior work and credits" section.
 
-## Paper or technical report?
+# Second search: fault injection on a GPU (2026-12-22)
 
-The brief allows a research paper only if a contribution is new according to this search and backed by our
-measurements. We wrote a technical report (`docs/technical-report.md`) instead, for two reasons:
+Done before and after the fault-injection work (`docs/fault-study-plan.md` was committed first). The question: has anyone
+run a fault-injection campaign of a whole computer (CPU, MMU, operating system, programs) with the *simulated machines on
+a GPU*, and has anyone measured whether the faulty runs keep a GPU's lanes together?
 
-- What distinguishes WarpBoot from the projects above (a WebGPU/WGSL target, MMU Linux, copy-on-write sharing,
-  state-level lockstep checking) is a combination of known techniques, not a new method. The many-machines
-  scaling study has a close predecessor in LinuxOnCUDA, and determinism on GPUs follows from the design
-  (time counted in steps) rather than from a new result.
-- The search behind "we did not find a WebGPU CPU emulator" is five queries on one day, mostly on the web and
-  GitHub, with one arXiv query and no Google Scholar or Semantic Scholar search. That is enough for the README's
-  careful wording; it is not enough to support novelty claims in a paper.
+| # | Where | Queries | Found |
+|---|---|---|---|
+| 6-21 | Web search | 16 queries combining: fault injection, soft error, campaign, full system, instruction set simulator, emulator, GPU, SIMT, lockstep, RISC-V, Linux, fuzzing, early termination, checkpoint | the works below; none does this |
+| 22 | arXiv API | GPU accelerated fault injection full system simulation; fault injection campaign GPU SIMT instruction set simulator; GPU emulator operating system fault injection | 3, 0 and 0 results, none related. Five more queries failed (rate limit, timeouts), so arXiv was mainly searched through the web queries |
+| 23 | GitHub API | gpu fault injection emulator; riscv emulator cuda; riscv emulator webgpu; linux gpu emulator riscv; gpu fuzzing emulator riscv; fault injection riscv qemu | GPUOS (above); nothing with fault injection of machines on a GPU |
+| 24-27 | OpenAlex | GPU-accelerated fault injection campaign full system simulator; fault injection operating system emulator running on GPU many instances; SIMT parallel fault simulation of processor software soft errors; massively parallel instruction set simulation GPU fault injection | first 7 of 375, 1,343, 156 and 1,310 results read: faults injected *into* GPUs, or FPGA/QEMU campaigns; none runs the campaign's machines on a GPU |
+| - | Semantic Scholar API | 10 queries | all refused (HTTP 429). Not searched. Google Scholar was not searched either (no automated access) |
+
+| Known before us | Where |
+|---|---|
+| Stopping a faulty run when its state equals the golden run or another run | GangES (ISCA 2014), which itself credits earlier golden-state comparison; FAIL* (EDCC 2015) |
+| Def/use pruning of the fault space | Berrojo et al. (DATE 2002), Schirmeier et al. (DSN 2015), Pusz et al. (LCTES 2021) |
+| Starting from checkpoints near the fault; where to place them | GemFI (DSN 2014), Dietrich et al. (ICCAD 2023) |
+| Detecting endless loops to cut time-outs | ACTOR (SAFECOMP 2022) |
+| Fault injection into a running Linux kernel | Gu et al. (DSN 2003, 2004); QEMU-based tools (survey: Bekele et al., IEEE Access 2023) |
+| Fault simulation of *circuits* on GPUs, thousands of stimuli in parallel | Schneider et al. (TCAD 2017), RTLflow (ICPP 2022) |
+| An instruction-set simulator on a GPU, one thread per simulated core | Pinto et al. (CCGrid 2011), Raghav et al. (GPGPU-5 2012), SIMTSim (TACO 2026), and the Linux emulators above |
+| Regrouping GPU threads by program position | Fung et al. (MICRO 2007), in hardware |
+
+What we did not find in any of these: a campaign whose faulty *whole machines* run on a GPU; a measurement of how far
+latent and strayed faulty runs keep SIMT lanes together; or a campaign split between CPU and GPU by that property. The
+wording in the README and the paper is "we did not find", with the gaps above stated.
+
+Every reference in `paper/refs.bib` that has a DOI was checked against Crossref (title, authors, venue, year). GangES was
+read; the others were read as abstracts, summaries or search excerpts only, a few by title.
+

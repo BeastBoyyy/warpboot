@@ -6,3 +6,7 @@
 2026-12-21T21:56:19.286Z	no-tlb	seconds=18.40	instret=46704368	MIPS=2.54	prompt=true
 2026-12-21T21:56:40.687Z	no-fetch-cache	seconds=21.19	instret=46746064	MIPS=2.21	prompt=true
 2026-12-21T21:57:11.688Z	no-tlb-no-fetch-cache	seconds=30.76	instret=46709666	MIPS=1.52	prompt=true
+2026-12-22T06:22:36.237Z	base	seconds=18.99	instret=46704092	MIPS=2.46	prompt=true
+2026-12-22T06:22:57.729Z	@build/core-v1.wgsl	seconds=17.38	instret=46705458	MIPS=2.69	prompt=true
+2026-12-22T06:23:16.709Z	base	seconds=18.79	instret=46723358	MIPS=2.49	prompt=true
+2026-12-22T06:23:34.041Z	@build/core-v1.wgsl	seconds=17.13	instret=46771234	MIPS=2.73	prompt=true
