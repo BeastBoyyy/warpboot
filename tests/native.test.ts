@@ -1,0 +1,29 @@
+// The native interpreter (native/) must match the reference bit for bit: random programs (plain and paging) and
+// a Linux boot, compared by state, IO and RAM hash after every chunk. Skipped when the binary is not built
+// (`cargo build --release` in native/).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { randomProgram } from '../ref/randprog.ts';
+import { linuxMachine } from '../ref/boot.ts';
+import { machineFile } from '../ref/machinefile.ts';
+import { fnvWords, ramHash } from '../ref/hash.ts';
+import type { Machine } from '../ref/machine.ts';
+
+const exe = `native/target/release/warpboot-native${process.platform === 'win32' ? '.exe' : ''}`;
+const skip = !existsSync(exe) && 'native/ not built';
+const hex = (v: number) => (v >>> 0).toString(16).padStart(8, '0');
+
+function check(name: string, ms: Machine[], chunk: number, chunks: number) {
+  mkdirSync('build/native', { recursive: true });
+  const f = `build/native/${name}.bin`;
+  writeFileSync(f, machineFile(ms));
+  const got = execFileSync(exe, ['hash', f, String(chunk), String(chunks)], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split(/\r?\n/);
+  rmSync(f);
+  let k = 0, steps = 0;
+  ms.forEach((m, i) => { for (let j = 0; j < chunks; j++) { steps += m.run(chunk); assert.equal(got[k++], `${i} ${j} ${hex(fnvWords(m.s))} ${hex(fnvWords(m.io))} ${hex(ramHash(m.ram))}`, `${name}: machine ${i}, chunk ${j}`); } });
+  console.log(`native ${name}: ${steps} steps, 0 mismatches`);
+}
+for (const paging of [false, true]) test(`native = reference, random programs, paging=${paging}`, { skip }, () => check(`rand-${paging}`, Array.from({ length: 150 }, (_, i) => randomProgram(9000 + i, 3000, { paging })), 5000, 20));
+test('native = reference, Linux boot', { skip: skip || (!existsSync('build/guest/Image') && 'no Image') }, () => check('linux', [linuxMachine(readFileSync('build/guest/Image'))], 1_000_000, 50));

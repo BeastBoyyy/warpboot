@@ -22,13 +22,16 @@ export const DEFAULT_BOOTARGS = 'console=ttyS0 earlycon=sbi';
 /**
  * A machine ready to boot a Linux `Image` (kernel + built-in initramfs) the way firmware would leave it:
  * S-mode at the image start, a0 = hart id, a1 = our DTB at the top of RAM, traps delegated to S like
- * OpenSBI does, SBI served by the machine itself.
+ * OpenSBI does, SBI served by the machine itself. `initrd`: an extra cpio archive (ref/cpio.ts) the kernel unpacks
+ * over the built-in one; it sits just below the DTB.
  */
-export function linuxMachine(image: Uint8Array, ramBytes = LINUX_RAM, bootargs = DEFAULT_BOOTARGS): Machine {
+export function linuxMachine(image: Uint8Array, ramBytes = LINUX_RAM, bootargs = DEFAULT_BOOTARGS, initrd?: Uint8Array): Machine {
   const m = new Machine(ramBytes, F_SBI);
   const bytes = new Uint8Array(m.ram.buffer);
   bytes.set(image, 0);
-  const dtb = buildDtb(machineDt(ramBytes, bootargs));
+  const DTB_ROOM = 8192, rdOff = initrd ? (ramBytes - DTB_ROOM - initrd.length) & ~4095 : 0;
+  if (initrd) bytes.set(initrd, rdOff);
+  const dtb = buildDtb(machineDt(ramBytes, bootargs, initrd && [MAP.RAM + rdOff, MAP.RAM + rdOff + initrd.length]));
   const dtbOff = (ramBytes - dtb.length - 4096) & ~4095;
   bytes.set(dtb, dtbOff);
   const s = m.s;

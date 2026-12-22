@@ -41,12 +41,12 @@ export function buildDtb(root: DtNode): Uint8Array {
 
 export const TIMEBASE_HZ = 10_000_000; // guest time: one step = 100 ns
 
-export function machineDt(ramBytes: number, bootargs: string): DtNode {
+export function machineDt(ramBytes: number, bootargs: string, initrd?: [start: number, end: number]): DtNode {
   const INTC = 1, PLIC = 2;
   return {
     name: '', props: { '#address-cells': 1, '#size-cells': 1, compatible: 'warpboot,rv32', model: 'WarpBoot RV32' },
     children: [
-      { name: 'chosen', props: { bootargs, 'stdout-path': '/soc/serial@10000000' } },
+      { name: 'chosen', props: { bootargs, 'stdout-path': '/soc/serial@10000000', ...(initrd && { 'linux,initrd-start': initrd[0], 'linux,initrd-end': initrd[1] }) } },
       { name: `memory@${MAP.RAM.toString(16)}`, props: { device_type: 'memory', reg: [MAP.RAM, ramBytes] } },
       {
         name: 'cpus', props: { '#address-cells': 1, '#size-cells': 0, 'timebase-frequency': TIMEBASE_HZ },
