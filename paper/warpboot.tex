@@ -176,12 +176,12 @@ program counter does. We do not simulate differences: every machine executes in 
 
 \textbf{Linux under faults.} Gu et al.~\cite{gu2003,gu2004} injected errors into the Linux kernel on real machines.
 
-\textbf{Simulation on GPUs.} Fault campaigns on \emph{circuits} have run on GPUs for years: gate-level fault simulation~\cite{smalldelay}, and
+\textbf{Simulation on GPUs.} Fault campaigns on \emph{circuits} have run on GPUs since at least 2008~\cite{gulati}: gate-level fault simulation~\cite{smalldelay}, also with CPU help and compact memory~\cite{chao}, and
 faults injected into RTL that is compiled to GPU code~\cite{fastgp}. RTLflow~\cite{rtlflow} simulates RTL for many stimuli. The closest to our split is Hu et al.~\cite{hu}: they
 name the different simulation paths of different faults as a cause of low GPU efficiency, group faults by circuit structure against it, and balance the load between CPU and GPU.
 Their groups follow the structure of the circuit. Ours follow the program counter of a running computer, compared with the golden run while it executes.
 Instruction-set simulators on GPUs exist, with one thread per simulated core~\cite{pinto,raghav}, and recent hobby projects boot many small Linux machines
-on one GPU~\cite{linuxoncuda,gpuos}. We found no fault injection in them.
+on one GPU~\cite{linuxoncuda,gpuos}. We found no fault injection in them. A fuzzer from 2020~\cite{trailofbits} runs thousands of copies of a program, translated to GPU code, with copy-on-write memory.
 
 \textbf{Divergence.} Dynamic warp formation~\cite{dwf} regroups threads in hardware. A wave does it in software, at checkpoints, because the golden run says where every latent machine is.
 
@@ -200,5 +200,5 @@ thousands of latent runs execute together at a third to a half of the speed of i
 exact whole-system campaigns on commodity hardware, by an amount that the latent share of a program predicts.
 
 \let\plainbib\thebibliography\renewcommand\thebibliography[1]{\plainbib{#1}\setlength\itemsep{1pt}\setlength\parskip{0pt}}
-{\footnotesize\bibliographystyle{plain}\bibliography{refs}}
+{\fontsize{7.5}{8.8}\selectfont\bibliographystyle{plain}\bibliography{refs}}
 \end{document}
