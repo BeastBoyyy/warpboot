@@ -11,7 +11,7 @@ mkdirSync('bench/results', { recursive: true });
 const log = (l: string) => { console.log(l); appendFileSync('bench/results/linux-wall.log', `${new Date().toISOString()} ${l}\n`); };
 
 if (mode === 'snap') {
-  const { page, close } = await openApp('');
+  const { page, close } = await openApp('?boot');
   await page.waitForFunction(() => (window as any).warpboot?.output?.includes('root@warpboot'), null, { timeout: 3_600_000, polling: 1000 });
   await page.waitForTimeout(2000);
   const snap = await page.evaluate(async () => Array.from(await (window as any).warpboot.snapshot()) as number[]);

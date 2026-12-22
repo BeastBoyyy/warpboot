@@ -3,6 +3,12 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 ui-mon
 header { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: baseline; padding: .6rem 1rem; border-bottom: 1px solid #1c2128; }
 #snap { white-space: nowrap; }
 h1 { font-size: 1rem; margin: 0; color: var(--accent); }
+nav { display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
+nav a { color: var(--fg); text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+nav a[aria-current] { color: var(--accent); }
+#about { margin: 0; padding: .8rem 1rem 0; max-width: 900px; color: var(--dim); }
+#about:empty { display: none; }
 #status { color: var(--dim); }
 #status.bad { color: var(--bad); }
 main { padding: 1rem; }
@@ -10,7 +16,7 @@ main { padding: 1rem; }
 #app.wall { display: flex; gap: 1rem; align-items: flex-start; }
 #app.wall canvas { width: min(70vh, 55vw); height: min(70vh, 55vw); image-rendering: pixelated; border: 1px solid #1c2128; cursor: pointer; }
 .wallinfo { color: var(--dim); margin-bottom: .5rem; max-width: 720px; }
-button, .btn { font: inherit; font-size: .85rem; color: var(--fg, #c9d1d9); background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: .15rem .6rem; margin-left: .4rem; cursor: pointer; }
+button, .btn { font: inherit; font-size: .85rem; color: var(--fg, #c9d1d9); background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: .15rem .6rem; margin-left: .4rem; cursor: pointer; text-decoration: none; }
 button:hover, .btn:hover { border-color: #58a6ff; }
 #harness { padding: 1rem; max-width: 1100px; }
 #harness .dim { color: var(--dim); max-width: 900px; }

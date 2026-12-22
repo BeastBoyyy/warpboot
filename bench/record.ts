@@ -26,7 +26,7 @@ async function harness(p: Page) {
 async function hero(p: Page) {
   // Real time, not sped up: one machine boots Linux to a shell, then 1,024 machines cloned from a booted
   // snapshot all get `hello` typed to them through the wall's broadcast mode (F2).
-  await p.goto(base);
+  await p.goto(base + '?boot');
   await out('root@warpboot');
   await p.locator('.xterm').click();
   for (const cmd of ['uname -a', 'hello']) {

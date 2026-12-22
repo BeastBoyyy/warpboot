@@ -37,13 +37,13 @@ npm run dev                  # opens http://localhost:5173
 ```
 
 Verified word for word on a fresh clone by `node bench/quickstart.ts` (2026-12-22: Edge 159 with default flags
-reached the Linux prompt 25 s after opening the page; `bench/results/quickstart.log`).
+reached the Linux prompt 25 s after opening the page, with a full boot; `bench/results/quickstart.log`).
 
-The page boots Linux on the GPU (about 18 s to the shell on an RTX 4050 Laptop) and then is an ordinary
-terminal. **Save snapshot** / **Load snapshot** store and restore the whole machine. If the status line says no
+The page resumes a Linux machine that has already booted, so the shell is there in a few seconds, and then is an ordinary
+terminal. **Watch it boot** (`?boot`) starts from reset instead (about 18 s to the shell on an RTX 4050 Laptop). **Save snapshot** / **Load snapshot** store and restore the whole machine. If the status line says no
 WebGPU adapter was found, the browser has WebGPU off or the GPU is blocklisted (in Chromium, `chrome://gpu`).
 
-Other pages:
+Other pages (the first, third and fourth are linked in the header):
 
 - `?wall=1024&snapshot=./booted.snap`: 1,024 Linux machines cloned from a booted snapshot; click a cell to talk
   to that machine, press F2 to type to all of them.
@@ -181,7 +181,7 @@ All numbers below come from the scripts named with them, rerun from a clean buil
 | Emulated MIPS | 10.0 | 2.61 |
 | Console up to the prompt | hash 0x337fc37c | hash 0x337fc37c (identical) |
 
-In the page, from opening the tab (including download and shader compilation, ~4 s) to the prompt takes 22-23 s
+In the page with `?boot`, from opening the tab (including download and shader compilation, ~4 s) to the prompt takes 22-23 s
 (browser matrix below). Without the TLB and fetch cache the same GPU boot takes 32 s instead of 17 s
 ([optimizations](bench/results/optimizations.md#under-linux-tlb-and-fetch-cache)).
 

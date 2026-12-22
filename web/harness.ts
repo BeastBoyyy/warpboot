@@ -3,7 +3,9 @@
 import { getDevice, adapterInfo } from '../gpu/device.ts';
 import { diffRun } from '../gpu/diff.ts';
 import { randomProgram } from '../ref/randprog.ts';
+import { nav } from './nav.ts';
 
+nav('./harness.html?plant=mulhu');
 const q = new URLSearchParams(location.search);
 const status = document.getElementById('status')!, stats = document.getElementById('stats')!;
 const grid = document.getElementById('grid')!, report = document.getElementById('report')!;

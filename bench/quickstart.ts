@@ -33,7 +33,7 @@ await new Promise<void>((res, rej) => { const t = setInterval(() => { if (/Local
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 try {
   const page = await browser.newPage();
-  await page.goto('http://localhost:5199/');
+  await page.goto('http://localhost:5199/?boot');
   const t0 = Date.now();
   await page.waitForFunction(() => (window as any).warpboot?.output?.includes('root@warpboot'), null, { timeout: 1_800_000, polling: 1000 });
   log(`shell prompt after ${((Date.now() - t0) / 1000).toFixed(0)} s (Edge ${browser.version()}, default flags)`);
