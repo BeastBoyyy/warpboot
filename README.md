@@ -117,6 +117,28 @@ The same commands from the same snapshot give the same output, the same step cou
 ahead, so `sleep 600` does not take ten minutes. A fork copies only the pages that differ. The guest has BusyBox and no network. A command is root in its machine and could fake its own exit code, so check a result with
 a command of your own.
 
+### An environment for agents (Python)
+
+`python/` has a client with the same operations and an environment in the style of Gymnasium. It needs only Python 3.10+, and Node to prepare the machine.
+
+```python
+import random
+from warpboot import Env, Session
+from tasks import TASKS          # ten operations tasks; every seed is another variant
+
+with Session() as s:
+    env = Env(s, TASKS["broken_config"](random.Random(0)))
+    prompt, _ = env.reset()
+    observation, reward, terminated, truncated, info = env.step("sh /work/app/start.sh")
+    other = env.at(0)            # a second attempt, from exactly the state after step 0
+```
+
+After every step a check that the agent never sees runs in a fork of the machine, so it changes nothing, and gives reward 1 when the
+task is solved. The tasks: find the hosts with the most errors in a log, repair a configuration, clean up old logs, stop a worker that a
+supervisor restarts, replace a leaked key, join two CSV files, fix permissions, find the first failure across several logs, restore the newest
+backup that is whole, write a log rotation script. `python -m unittest discover python` solves all of them. The check starts a new shell, but
+an agent that replaces the programs it uses (`/bin/busybox`) can still fool it.
+
 ## How it works
 
 One compute dispatch runs every machine for up to a budget of steps. The page reads back the state buffer,
