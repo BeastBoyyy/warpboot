@@ -37,6 +37,8 @@ async function start() {
   const w = ((window as any).warpboot = { output: '', outputs: [] as string[], runner: null as Runner | null, term });
   let runner: Runner;
   let draw: ((dt: number) => void) | null = null;
+  let stopped = false;  // the machine halted and the frame loop ended
+  const showRunning = () => { status.textContent = `WebGPU: ${gpuName} · ${wall ? `${wall} machines` : 'one machine'}`; };
 
   if (wall) {
     // Copy-on-write: all machines share one RAM image; the pool gets what fits in one binding. With
@@ -74,6 +76,7 @@ async function start() {
       const r = await Runner.create(await restoreGpu(device, bytes, template.ram));
       r.pipeline = true;
       attach(r); runner = w.runner = r; term.write('\r\n[snapshot restored]\r\n'); w.output += '\n[snapshot restored]\n';
+      if (stopped) { stopped = false; showRunning(); loop(); }
     };
     Object.assign(w, { snapshot, restore });
     document.getElementById('snap')!.hidden = false;
@@ -92,7 +95,7 @@ async function start() {
   }
   w.runner = runner;
   term.focus();
-  status.textContent = `WebGPU: ${gpuName} · ${wall ? `${wall} machines` : 'one machine'}`;
+  showRunning();
 
   let last = performance.now(), lastInstret = 0;
   const loop = async () => {
@@ -105,7 +108,7 @@ async function start() {
         const ir = instret(st);
         stats.textContent = `${((ir - lastInstret) / ((now - last) / 1000) / 1e6).toFixed(1)} MIPS · guest time ${(cycles(st) / TIMEBASE_HZ).toFixed(1)} s · ${(ir / 1e6).toFixed(0)} M instr.`;
         lastInstret = ir;
-        if (st[S.HALT]) { status.textContent = `machine halted (0x${st[S.HALT].toString(16)})`; return; }
+        if (st[S.HALT]) { status.textContent = `machine halted (0x${st[S.HALT].toString(16)})`; stopped = true; return; }
       }
       last = now;
     }
