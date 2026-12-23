@@ -34,7 +34,7 @@ test('header links', { skip, timeout: 120_000 }, async () => {
   const { page, close } = await openApp('');
   try {
     const names = await page.locator('nav a').allInnerTexts();
-    assert.equal(names.length, 4);
+    assert.equal(names.length, 5);
     for (const n of names) {
       await page.locator('nav a', { hasText: new RegExp(`^${n}$`) }).click();
       await page.waitForFunction((n) => document.querySelector('nav a[aria-current]')?.textContent === n, n, { timeout: 30_000 });

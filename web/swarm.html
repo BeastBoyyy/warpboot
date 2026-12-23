@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WarpBoot · agent swarm</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header><h1>WarpBoot agent swarm</h1><span id="status" role="status">checking WebGPU…</span><span id="stats"></span></header>
+  <main id="swarm">
+    <p>Eight agents write a script that prints <b>the newer of two version numbers</b>. It looks easy: 1.10 is newer than 1.9, and 2.0 is newer than 2.0-rc1.</p>
+    <p class="dim">Every square is a whole Linux computer on your GPU. It runs the script of one agent on one test case. Click a square to go into that computer.
+    The agents are simulated: their scripts were written in advance. The computers, the runs and the results are real.</p>
+    <p><button id="go" disabled>Round 1</button> <span id="legend"><span><i class="run"></i>running</span><span><i class="pass"></i>right</span><span><i class="fail"></i>wrong</span><span><i class="stuck"></i>never ends</span></span></p>
+    <div id="agents"></div>
+    <p id="inside" class="dim">Click a square.</p>
+    <div id="term"></div>
+  </main>
+  <script type="module" src="./swarm.ts"></script>
+</body>
+</html>
