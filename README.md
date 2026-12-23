@@ -43,11 +43,14 @@ The page resumes a Linux machine that has already booted, so the shell is there 
 terminal. **Watch it boot** (`?boot`) starts from reset instead (about 18 s to the shell on an RTX 4050 Laptop). **Save snapshot** / **Load snapshot** store and restore the whole machine. If the status line says no
 WebGPU adapter was found, the browser has WebGPU off or the GPU is blocklisted (in Chromium, `chrome://gpu`).
 
-Other pages (the first, third and fourth are linked in the header):
+Other pages (all but the second and the last are linked in the header):
 
 - `?wall=1024&snapshot=./booted.snap`: 1,024 Linux machines cloned from a booted snapshot; click a cell to talk
   to that machine, press F2 to type to all of them.
 - `?wall=1024&elf=./warpmark-loop.elf&ram=1`: 1,024 bare-metal machines running our benchmark.
+- `swarm.html`: the **agent swarm**. Eight simulated agents repair a script in four rounds, and every attempt is tested in 128 Linux
+  computers at once. Click a square to go into that computer and see why the test failed. The scripts were written in advance; the runs
+  are real. (Different inputs put the computers out of step, so this shows many machines at once, not a speed-up over a CPU.)
 - `faults.html`: the **fault lab**. A thousand copies of one Linux computer, each with one flipped bit, on your GPU;
   click a square to see what its flip did.
 - `harness.html?plant=mulhu`: the differential harness catching a planted bug.
