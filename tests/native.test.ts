@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { randomProgram } from '../ref/randprog.ts';
+import { interruptMachines, randomProgram } from '../ref/randprog.ts';
 import { linuxMachine } from '../ref/boot.ts';
 import { machineFile } from '../ref/machinefile.ts';
 import { fnvWords, ramHash } from '../ref/hash.ts';
@@ -26,4 +26,5 @@ function check(name: string, ms: Machine[], chunk: number, chunks: number) {
   console.log(`native ${name}: ${steps} steps, 0 mismatches`);
 }
 for (const paging of [false, true]) test(`native = reference, random programs, paging=${paging}`, { skip }, () => check(`rand-${paging}`, Array.from({ length: 150 }, (_, i) => randomProgram(9000 + i, 3000, { paging })), 5000, 20));
+test('native = reference, two interrupts at the same time', { skip }, () => check('interrupts', interruptMachines(), 1, 4));
 test('native = reference, Linux boot', { skip: skip || (!existsSync('build/guest/Image') && 'no Image') }, () => check('linux', [linuxMachine(readFileSync('build/guest/Image'))], 1_000_000, 50));

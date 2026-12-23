@@ -114,7 +114,7 @@ impl<const W: bool> Machine<W> {
         let (p, ms, d) = (self.s[PRIV], self.s[MSTATUS], self.s[MIDELEG]);
         let mut c = 0;
         if p < 3 || ms & MIE_ != 0 { c |= pend & !d; }
-        if p < 1 || (p == 1 && ms & SIE != 0) { c |= pend & d; }
+        if c == 0 && (p < 1 || (p == 1 && ms & SIE != 0)) { c = pend & d; }
         if c == 0 { return false; }
         for i in [11, 3, 7, 9, 1, 5] { if c >> i & 1 != 0 { self.trap(1 << 31 | i, 0); return true; } }
         false

@@ -135,7 +135,7 @@ fn interrupt(pend: u32) -> bool {
   let s_on = prv < 1u || (prv == 1u && (ms & MS_SIE) != 0u);
   var cand = 0u;
   if (m_on) { cand = cand | (pend & ~deleg); }
-  if (s_on) { cand = cand | (pend & deleg); }
+  if (s_on && cand == 0u) { cand = pend & deleg; }
   if (cand == 0u) { return false; }
   var c = 5u;
   if ((cand & 0x800u) != 0u) { c = 11u; }
