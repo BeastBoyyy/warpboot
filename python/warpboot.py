@@ -84,6 +84,11 @@ class Session:
         data = command.encode()
         return self._ask("exec", machine, limit, len(data), data=data)
 
+    def check(self, machine: int, command: str, limit: int = 2_000_000_000) -> Result:
+        """Like exec, but in a new shell that no earlier command can have changed."""
+        data = command.encode()
+        return self._ask("check", machine, limit, len(data), data=data)
+
     def snapshot(self, machine: int) -> Snapshot: return Snapshot(self._ask("snapshot", machine).code, self._dead)
     def fork(self, snapshot: Snapshot) -> int: return self._ask("fork", snapshot.number).code
     def hash(self, machine: int) -> int: return self._ask("hash", machine).code
@@ -150,12 +155,14 @@ class Env:
 
     def _solved(self) -> bool:
         m = self.session.fork(self.states[-1])
-        self.session.exec(m, "exit", self.limit)  # a new shell, without the agent's functions and variables
-        r = self.session.exec(m, self.task.check, self.limit)
+        r = self.session.check(m, self.task.check, self.limit)
         self.session.close(m)
         return r.status == "ok" and r.code == 0
 
     def at(self, k: int) -> "Env":
+        """Another attempt, from the state after step k."""
+        if not 0 <= k < len(self.states):
+            raise IndexError(f"there is no state after step {k}; the last one is {len(self.states) - 1}")
         e = Env(self.session, self.task, self.max_steps, self.limit, self.max_output)
         e._start, e.states = self._start, self.states[:k + 1]
         e._machine = self.session.fork(e.states[-1])

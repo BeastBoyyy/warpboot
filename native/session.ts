@@ -61,10 +61,13 @@ export class Session {
   }
 
   /** Runs a shell command. Commands on one machine share a shell (cd, variables); different machines run in parallel. */
-  async exec(machine: number, command: string, limit = 2_000_000_000): Promise<Result> {
-    const a = await this.ask('exec', machine, Buffer.from(command), limit);
+  async exec(machine: number, command: string, limit = 2_000_000_000): Promise<Result> { return this.run('exec', machine, command, limit); }
+  private async run(op: string, machine: number, command: string, limit: number): Promise<Result> {
+    const a = await this.ask(op, machine, Buffer.from(command), limit);
     return { status: a.status as Result['status'], code: a.value, out: a.text.toString(), steps: a.steps };
   }
+  /** Like exec, but in a new shell that no earlier command can have changed. For checking the work of commands that you do not trust. */
+  async check(machine: number, command: string, limit = 2_000_000_000): Promise<Result> { return this.run('check', machine, command, limit); }
   /** Saves the state of a machine. The machine goes on; the snapshot stays as it is. */
   async snapshot(machine: number): Promise<number> { return (await this.ask('snapshot', machine)).value; }
   /** A new machine in exactly the state of the snapshot. */

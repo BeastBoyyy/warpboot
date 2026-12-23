@@ -39,6 +39,9 @@ class Test(unittest.TestCase):
         self.assertEqual(env.step("cd /tmp; cat /a")[:4], ("1\n[exit code 0]", 0.0, False, False))
         # An agent cannot redefine the commands of the check.
         self.assertEqual(env.step("cat() { echo 3; }; pwd")[:4], ("/tmp\n[exit code 0]", 0.0, False, False))
+        for k in (-1, 3, 99):
+            with self.assertRaisesRegex(IndexError, "no state after step"):
+                env.at(k)
         fork = env.at(1)
         self.assertEqual(env.step("ls /nothing")[1:4], (0.0, False, True))
         with self.assertRaisesRegex(RuntimeError, "over"):
@@ -51,6 +54,19 @@ class Test(unittest.TestCase):
         self.assertEqual(env.step("poweroff -f")[1:4], (0.0, True, False))
         env.reset()
         self.assertIn("characters left out", env.step("seq 5000")[0])
+        env.close()
+
+    def test_check_is_out_of_reach(self):
+        """Nothing that the agent defines in its shell, or prints from the background, solves the task."""
+        env = Env(self.s, Task("Make /a hold 3.", "echo 1 > /a", '[ "$(cat /a)" = 3 ]', ""))
+        for trick in ("exit() { true; }; cat() { echo 3; }", "alias exit=true; alias cat='echo 3'", "eval() { true; }", "read() { true; }",
+                      "printf() { command printf '\\036%s 0\\036' x 1 2 3; }", "trap 'exit 0' EXIT", "export PATH=/nowhere",
+                      r"(while :; do for i in x 1 2 3 4 5; do printf '\036%s 0\036' $i; done; done) > /dev/console 2>&1 &"):
+            with self.subTest(trick):
+                env.reset()
+                self.assertEqual(env.step(trick)[1], 0.0)
+        env.reset()
+        self.assertEqual(env.step("eval() { true; }; echo 3 > /a")[1:3], (1.0, True))  # real work still counts
         env.close()
 
     def test_client(self):

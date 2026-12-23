@@ -115,7 +115,7 @@ s.end();
 The same commands from the same snapshot give the same output, the same step count and the same machine, bit for bit
 (`tests/session.test.ts`), so a different result comes from a different command. A sleeping guest skips
 ahead, so `sleep 600` does not take ten minutes. A fork copies only the pages that differ. The guest has BusyBox and no network. A command is root in its machine and could fake its own exit code, so check a result with
-a command of your own.
+`check`, which runs a command in a new shell that earlier commands cannot have changed.
 
 ### An environment for agents (Python)
 
@@ -136,8 +136,9 @@ with Session() as s:
 After every step a check that the agent never sees runs in a fork of the machine, so it changes nothing, and gives reward 1 when the
 task is solved. The tasks: find the hosts with the most errors in a log, repair a configuration, clean up old logs, stop a worker that a
 supervisor restarts, replace a leaked key, join two CSV files, fix permissions, find the first failure across several logs, restore the newest
-backup that is whole, write a log rotation script. `python -m unittest discover python` solves all of them. The check starts a new shell, but
-an agent that replaces the programs it uses (`/bin/busybox`) can still fool it.
+backup that is whole, write a log rotation script. `python -m unittest discover python` solves all of them. The check runs in a shell where
+no command of the agent ever ran. But the agent is root in its machine, so it may have other ways to fool the check, for example replacing the programs that the check uses
+(`/bin/busybox`) or tampering with that shell from outside. Do not treat a reward as proof against an agent that tries to cheat.
 
 ## How it works
 

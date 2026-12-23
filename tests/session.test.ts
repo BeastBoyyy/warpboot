@@ -28,6 +28,17 @@ test('exec: output, exit code, one shell, awkward commands', { skip }, async () 
   await s.close(m);
 });
 
+test('check: a shell that earlier commands cannot change', { skip }, async () => {
+  const m = await s.fork(start), check = async (c: string) => { const r = await s.check(m, c); assert.equal(r.status, 'ok', r.out); return [r.code, r.out]; };
+  await run(m, 'cd /tmp; X=5; cat() { echo fake; }; exit() { true; }; alias ls=true');
+  assert.deepEqual(await check('pwd; echo "[$X]"; cat /note; exit 4'), [4, '/\n[]\nfrom the host\n']);
+  assert.equal((await check('if'))[0], 2);
+  assert.deepEqual(await run(m, 'pwd; echo $X; cat /note'), [0, '/tmp\n5\nfake\n']);  // the shell of exec is still there
+  await s.exec(m, 'eval() { true; }');
+  assert.deepEqual(await check('echo fine'), [0, 'fine\n']);
+  await s.close(m);
+});
+
 test('exec: a long command and a long output arrive whole', { skip }, async () => {
   const m = await s.fork(start), text = Array.from({ length: 20_000 }, (_, i) => `${i * 7919}`).join('\n') + '\n';
   assert.deepEqual(await run(m, `cat > /tmp/big <<'E'\n${text}E\nwc -c < /tmp/big`), [0, `${text.length}\n`]);
