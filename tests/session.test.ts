@@ -15,6 +15,7 @@ const run = async (m: number, command: string) => { const r = await s.exec(m, co
 test('exec: output, exit code, one shell, awkward commands', { skip }, async () => {
   const m = await s.fork(start);
   assert.deepEqual(await run(m, 'echo $((6*7)); echo err >&2; false'), [1, '42\nerr\n']);
+  assert.deepEqual(await run(m, 'ls -d /tmp'), [0, '/tmp\n']);     // no colours
   assert.deepEqual(await run(m, 'cat /note'), [0, 'from the host\n']);
   assert.deepEqual(await run(m, 'cd /tmp; X=5'), [0, '']);
   assert.deepEqual(await run(m, 'pwd; echo $X'), [0, '/tmp\n5\n']);
@@ -24,6 +25,17 @@ test('exec: output, exit code, one shell, awkward commands', { skip }, async () 
   assert.deepEqual(await run(m, 'exit 3'), [3, '']);               // ends the shell; the next command gets a new one
   assert.equal((await run(m, 'if'))[0], 2);                        // a syntax error does too
   assert.deepEqual(await run(m, 'pwd'), [0, '/\n']);
+  await s.close(m);
+});
+
+test('check: a shell that earlier commands cannot change', { skip }, async () => {
+  const m = await s.fork(start), check = async (c: string) => { const r = await s.check(m, c); assert.equal(r.status, 'ok', r.out); return [r.code, r.out]; };
+  await run(m, 'cd /tmp; X=5; cat() { echo fake; }; exit() { true; }; alias ls=true');
+  assert.deepEqual(await check('pwd; echo "[$X]"; cat /note; exit 4'), [4, '/\n[]\nfrom the host\n']);
+  assert.equal((await check('if'))[0], 2);
+  assert.deepEqual(await run(m, 'pwd; echo $X; cat /note'), [0, '/tmp\n5\nfake\n']);  // the shell of exec is still there
+  await s.exec(m, 'eval() { true; }');
+  assert.deepEqual(await check('echo fine'), [0, 'fine\n']);
   await s.close(m);
 });
 
