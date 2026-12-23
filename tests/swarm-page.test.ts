@@ -15,6 +15,10 @@ test('agents compete in Linux computers on the GPU', { timeout: 300_000, skip },
       assert.equal(await page.locator('#status.bad').count(), 0, await page.locator('#status').innerText());
       await page.locator('#go').click();
     }
+    // Typing into a computer during its test changes nothing. Dee's computers are 24 to 31.
+    await page.waitForFunction(() => (window as any).swarm.computers()[24].look === 'run');
+    await page.locator('#agents i').nth(24).click();
+    await page.keyboard.type('x\n');
     await idle();
     const rounds = await page.evaluate(() => (window as any).swarm.results) as Record<string, Record<string, number>>[];
     console.log(rounds.map((r) => Object.entries(r).map(([a, n]) => `${a} ${n.pass}/${n.fail}/${n.stuck}`).join(', ')).join('\n'));

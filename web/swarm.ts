@@ -15,13 +15,13 @@ import { AGENTS, FIXES, ROUNDS, cases, type Case } from './swarm-cases.ts';
 
 nav('./swarm.html');
 const q = new URLSearchParams(location.search), $ = (id: string) => document.getElementById(id)!;
-const status = $('status'), say = (s: string) => { status.textContent = s; }, go = $('go') as HTMLButtonElement;
+const status = $('status'), say = (s: string) => { if (!failed) status.textContent = s; }, go = $('go') as HTMLButtonElement;
 const PROMPT = 'root@warpboot:~# ', PAGES = 256;  // PAGES: 4 KiB pages of its own that a computer may need
 type Look = '' | 'run' | 'pass' | 'fail' | 'stuck';
 interface Agent { name: string; fixes: string[]; cells: HTMLElement[]; card: HTMLElement; steps: number[] }
-interface Computer { agent: Agent; round: number; test: Case; look: Look; out: string; start: number; steps: number }
+interface Computer { agent: Agent; round: number; test: Case; look: Look; out: string; said: string; start: number; steps: number }
 
-let device: GPUDevice, base: Machine, tests: Case[], runner: Runner | null = null, computers: Computer[] = [], chosen = -1, round = 0, looping = false;
+let device: GPUDevice, base: Machine, tests: Case[], runner: Runner | null = null, computers: Computer[] = [], chosen = -1, round = 0, looping = false, failed = false;
 const agents: Agent[] = [], term = new Terminal({ fontSize: 13, cols: 100, rows: 12, theme: { background: '#0b0d10' } });
 const results: Record<string, Record<Look, number>>[] = [];
 (window as any).swarm = { results, computers: () => computers, busy: true };
@@ -88,11 +88,11 @@ function score(a: Agent, done = false) {
   const bad = own.find((c) => c.look === 'fail') ?? own.find((c) => c.look === 'stuck');
   a.card.querySelector('.seen')!.textContent = !bad ? 'Every answer is right.'
     : bad.look === 'stuck' ? `${bad.test.a} or ${bad.test.b}: never ends`
-    : `${bad.test.a} or ${bad.test.b}: said ${(answer(bad.out) || 'nothing').split('\n')[0].slice(0, 40)}`;
+    : `${bad.test.a} or ${bad.test.b}: said ${(bad.said || 'nothing').split('\n')[0].slice(0, 40)}`;
 }
 
 async function startRound() {
-  go.disabled = true; (window as any).swarm.busy = true; chosen = -1; term.reset(); $('inside').textContent = 'Click a square.';
+  go.disabled = true; (window as any).swarm.busy = true; chosen = -1;
   say(`round ${round + 1}: copying one Linux computer ${(AGENTS.length * tests.length).toLocaleString('en')} times…`);
   while (looping) await new Promise((f) => setTimeout(f, 20));
   if (runner) { await runner.hold(async () => {}); const g = runner.g; for (const b of [g.state, g.ram, g.io, g.pmap, g.alloc, g.order]) b.destroy(); }
@@ -100,10 +100,11 @@ async function startRound() {
   runner = await Runner.create(await GpuMachines.cloneShared(device, base, n, n * PAGES, undefined, 'campaign'));
   runner.pipeline = true;
   const t0 = instret(base.s);
-  computers = agents.flatMap((agent) => tests.map((test): Computer => ({ agent, round, test, look: 'run', out: '', start: t0, steps: 0 })));
+  computers = agents.flatMap((agent) => tests.map((test): Computer => ({ agent, round, test, look: 'run', out: '', said: '', start: t0, steps: 0 })));
+  chosen = -1; term.reset(); $('inside').textContent = 'Click a square.';  // also what was clicked during the copying
   runner.onOutput = (i, b) => {
     const c = computers[i];
-    if (c.out.length < 20_000) c.out += new TextDecoder().decode(b);
+    c.out = (c.out + new TextDecoder().decode(b)).slice(-20_000);
     if (i === chosen) term.write(b);
   };
   for (const a of agents) {
@@ -121,7 +122,7 @@ async function loop() {
   const t0 = performance.now();
   let last = t0, before = computers.reduce((s, c) => s + c.steps, 0), on = computers.some((c) => c.look === 'run');
   try {
-    while (on || chosen >= 0 && !go.disabled) {
+    while (!failed && (on || chosen >= 0 && !go.disabled)) {
       await runner!.frame();
       await new Promise((f) => setTimeout(f));
       const now = performance.now();
@@ -132,7 +133,7 @@ async function loop() {
         c.steps = instret(st, i) - c.start; total += c.steps;
         if (c.look !== 'run') return;
         const got = answer(c.out);
-        if (got !== undefined) { show(c, i, got === c.test.want ? 'pass' : 'fail'); c.agent.steps.push(c.steps); }
+        if (got !== undefined) { c.said = got; show(c, i, got === c.test.want ? 'pass' : 'fail'); c.agent.steps.push(c.steps); }
         // Far more steps than any other run of the same script: this one is in a loop.
         else if (st[i * S.WORDS + S.HALT] || c.agent.steps.length && c.steps > Math.max(3e6, 3 * Math.max(...c.agent.steps)) || c.steps > 40e6) {
           show(c, i, 'stuck');
@@ -177,13 +178,16 @@ function enter(i: number) {
   chosen = i;
   if (old >= 0) show(computers[old], old, computers[old].look);
   show(c, i, c.look);
-  $('inside').textContent = `Computer ${i}, script of ${c.agent.name}. Right answer: ${c.test.want}. ${c.look === 'stuck' ? 'The script did not end, so this computer was switched off.' : `This is a real shell. Look at the script: cat ${c.agent.name.toLowerCase()}-${c.round + 1}.sh`}`;
+  $('inside').textContent = `Computer ${i}, script of ${c.agent.name}. Right answer: ${c.test.want}. ${c.look === 'stuck' ? 'The script did not end, so this computer was switched off.' : c.look === 'run' ? 'It is still running; you can type when it has finished.' : `This is a real shell. Look at the script: cat ${c.agent.name.toLowerCase()}-${c.round + 1}.sh`}`;
   term.reset(); term.write(c.out); term.focus();
   if (!looping) loop().catch(fail);
 }
 
 async function main() {
   device = await getDevice();
+  // Without this, a GPU that has too little free memory would look like computers that never finish.
+  device.onuncapturederror = (e) => fail(`${e.error.message} (too little GPU memory? try swarm.html?n=256)`);
+  device.lost.then((l) => fail(`the GPU stopped: ${l.message}`));
   const info = await adapterInfo();
   document.title = `WarpBoot · agent swarm · ${info.vendor}`;
   // As many computers as fit: every one may need PAGES pages of its own, next to the RAM that they share.
@@ -193,7 +197,7 @@ async function main() {
   tests = cases(Math.max(1, Math.floor(n / AGENTS.length)), Number(q.get('seed') ?? 1));
   build();
   term.open($('term'));
-  term.onData((d) => { if (chosen >= 0) runner!.type(chosen, d); });
+  term.onData((d) => { if (chosen >= 0 && computers[chosen].look !== 'run') runner!.type(chosen, d); });
   $('agents').onclick = (e) => { const i = (e.target as HTMLElement).dataset.i; if (i !== undefined) enter(Number(i)); };
   go.onclick = () => { startRound().catch(fail); };
   say('starting one Linux computer and giving it the scripts…');
@@ -206,5 +210,5 @@ async function main() {
   say(`ready: ${(AGENTS.length * tests.length).toLocaleString('en')} computers, ${tests.length} for each agent`);
   go.disabled = false; (window as any).swarm.busy = false;
 }
-const fail = (e: unknown) => { say(String(e)); status.classList.add('bad'); };
+const fail = (e: unknown) => { if (failed) return; failed = true; status.textContent = `${e} · reload the page to start again`; status.classList.add('bad'); };
 main().catch(fail);
