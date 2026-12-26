@@ -19,6 +19,9 @@ jobs:
         run: |
           export PATH="/opt/act4-tools/sail/bin:/opt/act4-tools/gcc/bin:$PATH"
           mise trust .mise.toml
+          mise exec -- uv run python -c "import sys, inspect, riscv_udb, riscv_udb.generators as g; from pathlib import Path; print(inspect.signature(g.generate_config_header)); sys.path.insert(0, 'framework/src'); import act.parse_udb_config as p; print(inspect.getsource(p.write_udb_outputs))
+          try: p.write_udb_outputs(Path('config/warpboot/warpboot.yaml'), Path('/tmp/env'), '0')
+          except BaseException as e: print('INVALID', repr(e)); print(str(e)); sys.exit(1)"
           CONFIG_FILES=config/warpboot/test_config.yaml CLEAN_INTERMEDIATES=True make --jobs "$(nproc)"
           cd work/warpboot/elfs && find . -name '*.elf' | sort > list.txt && wc -l list.txt && du -sh .
           riscv64-unknown-elf-strip --strip-debug $(cat list.txt)

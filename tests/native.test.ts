@@ -19,12 +19,14 @@ function check(name: string, ms: Machine[], chunk: number, chunks: number) {
   mkdirSync('build/native', { recursive: true });
   const f = `build/native/${name}.bin`;
   writeFileSync(f, machineFile(ms));
-  const got = execFileSync(exe, ['hash', f, String(chunk), String(chunks)], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split(/\r?\n/);
+  const [got, interpreted] = [[], ['interpret']].map((mode) => execFileSync(exe, ['hash', f, String(chunk), String(chunks), ...mode], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split(/\r?\n/));
+  assert.deepEqual(got, interpreted, `${name}: translated = interpreted`);
   rmSync(f);
   let k = 0, steps = 0;
   ms.forEach((m, i) => { for (let j = 0; j < chunks; j++) { steps += m.run(chunk); assert.equal(got[k++], `${i} ${j} ${hex(fnvWords(m.s))} ${hex(fnvWords(m.io))} ${hex(ramHash(m.ram))}`, `${name}: machine ${i}, chunk ${j}`); } });
   console.log(`native ${name}: ${steps} steps, 0 mismatches`);
 }
 for (const paging of [false, true]) test(`native = reference, random programs, paging=${paging}`, { skip }, () => check(`rand-${paging}`, Array.from({ length: 150 }, (_, i) => randomProgram(9000 + i, 3000, { paging })), 5000, 20));
+test('native = reference, odd slices', { skip }, () => check('odd', Array.from({ length: 30 }, (_, i) => randomProgram(500 + i, 3000, { paging: true })), 997, 100));
 test('native = reference, two interrupts at the same time', { skip }, () => check('interrupts', interruptMachines(), 1, 4));
 test('native = reference, Linux boot', { skip: skip || (!existsSync('build/guest/Image') && 'no Image') }, () => check('linux', [linuxMachine(readFileSync('build/guest/Image'))], 1_000_000, 50));

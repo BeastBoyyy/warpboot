@@ -1,9 +1,9 @@
 // warpboot-native: fast CPU side of WarpBoot.
-//   hash   <machines.bin> <chunk> <chunks>            state/RAM hash per machine and chunk (checked against ref/)
-//   mips   <machines.bin> <steps> <threads>           interpreter speed, one copy of machine 0 per thread
+//   hash   <machines.bin> <chunk> <chunks> [interpret]  state/RAM hash per machine and chunk (checked against ref/)
+//   mips   <machines.bin> <steps> <threads> [interpret]  speed, one copy of machine 0 per thread
 //   prep   <machine.bin> <out.bin> <command line>     boot to the shell prompt and type the line
 //   record <machine.bin> <golden.bin> <C> <maxsteps>  golden run with a checkpoint every C steps (also read by the GPU)
-//   campaign <golden.bin> <faults.bin> <out.bin> <limit> <threads> [noearly]   fault-injection campaign
+//   campaign <golden.bin> <faults.bin> <out.bin> <limit> <threads> [noearly|interpret]   fault-injection campaign
 //   serve    <golden.bin> <faults.bin> <out.bin> <limit> <threads>             the CPU half of a CPU + GPU campaign
 //   prune    <golden.bin> <faults.bin> <out.bin>      exact def/use pruning: when is each flipped bit first read?
 //   session  <machine.bin>                            machines for a program to use: run commands, snapshot, fork (session.rs)
@@ -167,12 +167,13 @@ fn save(p: &str, res: &mut Vec<Outcome>, with_id: bool) -> [u32; 7] {
 
 /// campaign: every fault on the CPU.
 fn campaign(a: &[String]) {
-    let c = Campaign::new(&a[0], &a[1], &a[3], a.get(5).is_none());
+    let c = Campaign::new(&a[0], &a[1], &a[3], a.get(5).is_none_or(|x| x != "noearly"));
     let threads: usize = a[4].parse().unwrap();
     let next = AtomicUsize::new(0);
     let t0 = Instant::now();
     let mut res: Vec<Outcome> = std::thread::scope(|sc| (0..threads).map(|_| sc.spawn(|| {
         let mut w = Worker::new(&c);
+        w.m.interpret |= a.get(5).is_some_and(|x| x == "interpret");
         let mut out = vec![];
         loop { let i = next.fetch_add(1, Relaxed); if i >= c.len() { break out; } out.push(w.run(c.order[i], false)); }
     })).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect());
@@ -340,11 +341,11 @@ fn main() {
     match a[0].as_str() {
         "hash" => {
             let (c, k): (u32, u32) = (a[2].parse().unwrap(), a[3].parse().unwrap());
-            for (i, mut m) in machines(&a[1]).into_iter().enumerate() { for j in 0..k { m.run(c); println!("{i} {j} {:08x} {:08x} {:08x}", fnv(&m.s), fnv(&m.io), ram_hash(&m.ram)); } }
+            for (i, mut m) in machines(&a[1]).into_iter().enumerate() { m.interpret |= a.len() > 4; for j in 0..k { m.run(c); println!("{i} {j} {:08x} {:08x} {:08x}", fnv(&m.s), fnv(&m.io), ram_hash(&m.ram)); } }
         }
         "mips" => {
             let (steps, th): (u32, usize) = (a[2].parse().unwrap(), a[3].parse().unwrap());
-            let ms = (0..th).map(|_| machines(&a[1]).remove(0)).collect::<Vec<_>>();
+            let ms = (0..th).map(|_| { let mut m = machines(&a[1]).remove(0); m.interpret |= a.len() > 4; m }).collect::<Vec<_>>();
             let t = Instant::now();
             let tot: u64 = std::thread::scope(|s| ms.into_iter().map(|mut m| s.spawn(move || m.run(steps) as u64)).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).sum());
             println!("threads={th} steps={tot} MIPS={:.1}", tot as f64 / t.elapsed().as_secs_f64() / 1e6);

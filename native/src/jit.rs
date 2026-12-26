@@ -32,7 +32,7 @@ macro_rules! at { ($($f:tt)+) => { (offset_of!(M, $($f)+) as i32 - offset_of!(M,
 const fn reg(g: u32) -> i32 { g as i32 * 4 }
 
 pub struct Jit { code: *mut u8, pos: usize, cold: usize,  // where the next block and its rare parts go
-    start: usize, miss: usize, leave: usize, blocks: HashMap<u64, u32, Hash>, pages: HashMap<u32, Page, Hash>, paths: Vec<Path>, seen: Vec<u32>,
+    first: usize, start: usize, miss: usize, leave: usize, blocks: HashMap<u64, u32, Hash>, pages: HashMap<u32, Page, Hash>, paths: Vec<Path>, seen: Vec<u32>,
     /// How often a page lost its blocks to a store. Each time doubles HOT there, so code that keeps changing costs little.
     pub drops: HashMap<u32, u32, Hash> }
 /// The keys are addresses; one multiplication spreads them well enough.
@@ -61,7 +61,7 @@ enum Cold { Slow { from: usize, back: usize, regs: Regs, pc: u32, k: u32 }, Exit
 
 fn key(pc: u32, page: u32, ctx: u32) -> u64 { (pc as u64) << 32 | (page as u64) << 8 | (ctx & 0xff) as u64 }
 
-/// One guest instruction outside of translated code's reach. Returns 1 if the block must be left.
+/// One guest instruction outside of translated code's reach. Returns 0 to go on in the block, 2 to go on at the new pc, 1 to leave.
 extern "sysv64" fn slow(m: *mut M, left: u64) -> u32 {
     // SAFETY: called from a block that Machine::run_translated entered with this machine; nothing else uses it meanwhile.
     let m = unsafe { &mut *m };
@@ -70,7 +70,7 @@ extern "sysv64" fn slow(m: *mut M, left: u64) -> u32 {
     if !m.exec() { m.j.stalled = true; return 1; }
     m.j.left -= 1;
     if m.att && !m.j.clock { m.settled(cmp); }
-    (m.att || m.s[PC] != pc.wrapping_add(4) || m.j.ctx != ctx) as u32
+    if m.att { 1 } else if m.s[PC] != pc.wrapping_add(4) || m.j.ctx != ctx { 2 } else { 0 }
 }
 
 impl M {
@@ -149,8 +149,9 @@ impl M {
 
 impl Jit {
     fn new() -> Self {
-        let mut j = Jit { code: unsafe { memory::alloc(CODE) }, pos: 0, cold: COLD, start: 0, miss: 0, leave: 0, blocks: HashMap::default(), pages: HashMap::default(), paths: vec![Path { pc: 0, ctx: 0, code: std::ptr::null() }; PATHS], seen: vec![0; 1 << 16], drops: HashMap::default() };
-        // enter(rdi = Machine::s, rsi = block): save, set up, go. `miss`: leave to pc = eax. `leave`: restore and return eax.
+        let mut j = Jit { code: unsafe { memory::alloc(CODE) }, pos: 0, cold: COLD, first: 0, start: 0, miss: 0, leave: 0, blocks: HashMap::default(), pages: HashMap::default(), paths: vec![Path { pc: 0, ctx: 0, code: std::ptr::null() }; PATHS], seen: vec![0; 1 << 16], drops: HashMap::default() };
+        // enter(rdi = Machine::s, rsi = block): save, set up, go. `miss`: leave to pc = eax.
+        // `leave`: eax = what slow() said; 2 looks up the next block.
         for r in [5, 3, 12, 13, 14, 15, 6, 7] { j.push(r); }
         j.bytes(&[0x48, 0x83, 0xec, 0x08]);            // sub rsp, 8: aligned for calls
         j.rr(1, &[0x8b], RBX, 7);
@@ -161,14 +162,20 @@ impl Jit {
         j.rm(0, &[0x89], RAX, RBX, reg(PC as u32));
         j.rm(1, &[0x89], R15, RBX, at!(j.out));
         j.bytes(&[0x31, 0xc0]);
-        j.leave = j.pos;
+        let out = j.pos;
         j.bytes(&[0x48, 0x83, 0xc4, 0x08]);
         for r in [7, 6, 15, 14, 13, 12, 3, 5] { j.pop(r); }
         j.b(0xc3);
-        j.pos = (j.pos + 15) & !15;
+        j.leave = j.pos;
+        j.bytes(&[0x83, 0xf8, 0x02]);                  // cmp eax, 2
+        j.jump_to(0x85, out);
+        j.rm(1, &[0x8b], R15, RBX, at!(j.left));
+        j.rm(0, &[0x8b], RAX, RBX, reg(PC as u32));
+        j.dispatch();
+        j.first = j.pos;
         j
     }
-    fn clear(&mut self, l: &mut Link) { self.pos = (self.leave + 64) & !15; self.cold = COLD; self.blocks.clear(); self.pages.clear(); self.forget_paths(l); }
+    fn clear(&mut self, l: &mut Link) { self.pos = self.first; self.cold = COLD; self.blocks.clear(); self.pages.clear(); self.forget_paths(l); }
     /// Address translation changed: what was looked up may not be valid any more.
     pub fn forget_paths(&mut self, l: &mut Link) {
         l.ctx = l.ctx.wrapping_add(256);
