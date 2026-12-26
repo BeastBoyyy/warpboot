@@ -48,7 +48,7 @@ mem['regions'] = [r for r in mem['regions'] if r['base']['value'] != '0x00010000
 for r in mem['regions']:
     r['attributes']['misaligned_exceptions'].update(load_store=none)
     if r['base']['value'] == '0x02000000': r['size']['value'] = '0x00010000'
-    if r['base']['value'] == '0x10000000': r['size']['value'] = '0x00000100'
+    if r['base']['value'] == '0x10000000': r['size']['value'] = '0x00001000'  # whole pages only; the UART has 256 bytes
     if r['base']['value'] == '0x80000000': r['size']['value'] = hex(RAM)
 plat.update(vendorid=0, archid=0, instructions_per_tick=1)
 plat['clint']['size'] = 0x10000
