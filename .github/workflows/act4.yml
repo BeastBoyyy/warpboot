@@ -1,0 +1,27 @@
+# Builds the official RISC-V tests (ACT 4) for this machine: self-checking programs with the expected results of the
+# Sail reference model inside. Manual; `node scripts/fetch-act4.mjs` gets the result, tests/act4.test.ts runs it.
+name: act4
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: riscv/riscv-arch-test, ref: ff048d2af0f435591255c37d2cd07a2f4b2b7c26, path: act4 }
+      - uses: ./act4/.github/actions/setup-tools
+        with: { install-architecture-tools: 'true' }
+      - run: python3 tests/act4/config.py act4 act4/config/warpboot
+      - working-directory: act4
+        run: |
+          export PATH="/opt/act4-tools/sail/bin:/opt/act4-tools/gcc/bin:$PATH"
+          mise trust .mise.toml
+          CONFIG_FILES=config/warpboot/test_config.yaml CLEAN_INTERMEDIATES=True make --jobs "$(nproc)"
+          cd work/warpboot/elfs && find . -name '*.elf' | sort > list.txt && wc -l list.txt && du -sh .
+          riscv64-unknown-elf-strip --strip-debug $(cat list.txt)
+          tar cJf ../../../../act4-warpboot.tar.xz .
+      - uses: actions/upload-artifact@v4
+        with: { name: act4, path: act4-warpboot.tar.xz }
