@@ -15,7 +15,7 @@ for (const [core, planted] of [['general', false], ['campaign', false], ['campai
       const { randomProgram } = await import('/ref/randprog.ts');
       const { S } = await import('/ref/layout.ts');
       const refs = Array.from({ length: 512 }, (_, i) => { const m = randomProgram(50_000 + i, 3000); m.run(i % 97); m.s[S.PC] = (m.s[S.PC] ^ (1 + i % 3)) >>> 0; return m; });
-      const good = '(!jump || (t & 3u) == 0u)';
+      const good = '(!jump || (t & unaligned()) == 0u)';
       const patch = planted ? (w: string) => { if (!w.includes(good)) throw new Error('patch does not apply'); return w.replace(good, '(npc & 3u) == 0u'); } : undefined;
       return diffRun(await getDevice(), refs, { chunk: 20, chunks: 20, patch, core });
     }, { planted, core });
