@@ -18,7 +18,7 @@ t = sub(t, r'^description:.*', 'description: WarpBoot, RV32IMA with M, S and U m
 for e in 'B C Zca Zba Zbb Zbs Zbc Zbkc Zbkb Zbkx Zkn Zknd Zkne Zknh Zicbom'.split():
     t = sub(t, rf'^  - name: {e}\n    version:.*\n', '')
 t = sub(t, r'^params:\n', ''.join(f'  - name: {e}\n    version: = 1.0.0\n' for e in 'Zicclsm Svade Sstvecd Sscounterenw Ssccptr'.split()) + 'params:\n')
-t = sub(t, r'^  (MUTABLE_MISA_[BC]|CACHE_BLOCK_SIZE|FORCE_UPGRADE_CBO_INVAL_TO_FLUSH|HPM_COUNTER\d_WIDTH|PMP_\w+|ARCH_ID_VALUE|IMP_ID_VALUE):.*\n', '')
+t = sub(t, r'^  (MUTABLE_MISA_[BC]|CACHE_BLOCK_SIZE|FORCE_UPGRADE_CBO_INVAL_TO_FLUSH|HPM_COUNTER\d_WIDTH|PMP_\w+|NUM_USABLE_PMP_ENTRIES|ARCH_ID_VALUE|IMP_ID_VALUE):.*\n', '')
 t = sub(t, r'^  # Zicbom.*\n', '')
 t = sub(t, r'^  HPM_EVENTS:\n(    - .*\n)+', '')  # there are no such counters
 t = sub(t, r'^  HPM_COUNTER_EN:\n(    - .*\n)+', '  HPM_COUNTER_EN:\n' + '    - false\n' * 32)
@@ -27,7 +27,7 @@ for k, v in {
     'MISALIGNED_LDST': 'true\n  MISALIGNED_MAX_ATOMICITY_GRANULE_SIZE: 0\n  MISALIGNED_SPLIT_STRATEGY: sequential_bytes',
     'MISALIGNED_LDST_EXCEPTION_PRIORITY': 'low', 'MEI_INTR_IMPL': 'true', 'TIME_CSR_IMPLEMENTED': 'true',
     'MARCHID_IMPLEMENTED': 'false', 'MIMPID_IMPLEMENTED': 'false', 'VENDOR_ID_BANK': '0', 'VENDOR_ID_OFFSET': '0',
-    'MTVEC_BASE_ALIGNMENT_VECTORED': '4', 'STVEC_BASE_ALIGNMENT_VECTORED': '4', 'ASID_WIDTH': '0', 'NUM_PMP_ENTRIES': '0', 'NUM_USABLE_PMP_ENTRIES': '0',
+    'MTVEC_BASE_ALIGNMENT_VECTORED': '4', 'STVEC_BASE_ALIGNMENT_VECTORED': '4', 'ASID_WIDTH': '0', 'NUM_PMP_ENTRIES': '0',
 }.items():
     t = sub(t, rf'^  {k}:.*', f'  {k}: {v}')
 (out / 'warpboot.yaml').write_text(t, encoding='utf8')
