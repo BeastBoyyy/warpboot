@@ -5,7 +5,8 @@
 import general from './core.wgsl?raw';
 import campaign from './core-campaign.wgsl?raw';
 import hashSrc from './hash.wgsl?raw';
-import { S, IO_WORDS, wgslConsts, wgslPrivateState } from '../ref/layout.ts';
+import { S, F_RVC, IO_WORDS, wgslConsts, wgslPrivateState } from '../ref/layout.ts';
+import { EXPAND_WGSL } from '../ref/compressed.ts';
 import { HASH_CHUNK, fnvWords } from '../ref/hash.ts';
 import { readBuffer } from './device.ts';
 import type { Machine } from '../ref/machine.ts';
@@ -31,6 +32,7 @@ export interface GpuOptions {
   pmapWords?: number;                // total page-map entries (all machines)
   campaign?: { sharedPages: number }; // fault-injection campaign: the first pool pages are shared, read-only
   hot?: { wgsl: string; table: Uint32Array };  // translated code for the campaign core (gpu/translate.ts)
+  rvc?: boolean;                     // general core: machines may have the C extension (load and cloneShared see for themselves)
   patch?: (wgsl: string) => string;  // rewrite the core's WGSL (used to plant bugs for the harness self-test)
 }
 
@@ -45,6 +47,7 @@ export class GpuMachines {
   readonly pmap: GPUBuffer;
   readonly alloc: GPUBuffer;
   readonly order: GPUBuffer;         // campaign only: which machine each invocation runs
+  private rvc: boolean;
   private cowEnd: number;
   private params: GPUBuffer;
   private pipeline!: GPUComputePipeline;
@@ -56,6 +59,7 @@ export class GpuMachines {
     this.count = count;
     this.baseWords = baseWords;
     this.poolPages = o.poolPages ?? 0;
+    this.rvc = !!o.rvc || (o.core ?? (o.campaign ? 'campaign' : 'general')) === 'campaign';
     const U = GPUBufferUsage;
     this.state = device.createBuffer({ size: count * S.WORDS * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.ram = device.createBuffer({ size: (baseWords + this.poolPages * 1024) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
@@ -71,10 +75,10 @@ export class GpuMachines {
   static async create(device: GPUDevice, count: number, baseWords: number, o: GpuOptions = {}): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, baseWords, o);
     const forCampaign = (o.core ?? (o.campaign ? 'campaign' : 'general')) === 'campaign';
-    const src = wgslPrivateState() + (forCampaign ? campaign + (o.hot?.wgsl ?? NOT_HOT) : general);
+    const src = wgslPrivateState() + EXPAND_WGSL + (forCampaign ? campaign + (o.hot?.wgsl ?? NOT_HOT) : general);
     const table = o.hot && device.createBuffer({ size: o.hot.table.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     if (table) device.queue.writeBuffer(table, 0, o.hot!.table as Uint32Array<ArrayBuffer>);
-    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run', forCampaign ? { CAMPAIGN: o.campaign ? 1 : 0 } : undefined);
+    g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run', forCampaign ? { CAMPAIGN: o.campaign ? 1 : 0 } : src.includes('override RVC') ? { RVC: o.rvc ? 1 : 0 } : undefined);
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
       entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc, ...(forCampaign ? [g.order] : []), ...(table ? [table] : [])].map((buffer, binding) => ({ binding, resource: { buffer } })),
@@ -85,6 +89,7 @@ export class GpuMachines {
   /** GPU copies of reference machines, each with its own base image; with `cow`, writes go to pool pages. */
   static async load(device: GPUDevice, refs: Pick<Machine, 's' | 'io' | 'ram'>[], o: GpuOptions & { cow?: boolean } = {}): Promise<GpuMachines> {
     const words = refs[0].ram.length, pages = words / 1024;
+    o = { rvc: refs.some((m) => m.s[S.FLAGS] & F_RVC), ...o };
     const g = await GpuMachines.create(device, refs.length, refs.length * words, o.cow ? { pmapWords: refs.length * pages, ...o } : o);
     refs.forEach((m, i) => {
       m.s[S.RAM_BASE] = i * words; m.s[S.IO_BASE] = i * IO_WORDS;
@@ -97,7 +102,7 @@ export class GpuMachines {
   /** `count` machines that all start as copies of `template` and share its RAM as a copy-on-write base. */
   static async cloneShared(device: GPUDevice, template: Pick<Machine, 's' | 'io' | 'ram'>, count: number, poolPages: number, patch?: (w: string) => string, core?: Core): Promise<GpuMachines> {
     const words = template.ram.length, pages = words / 1024;
-    const g = await GpuMachines.create(device, count, words, { poolPages, pmapWords: count * pages, patch, core });
+    const g = await GpuMachines.create(device, count, words, { poolPages, pmapWords: count * pages, patch, core, rvc: !!(template.s[S.FLAGS] & F_RVC) });
     g.writeRam(0, template.ram);
     const s = template.s.slice();
     s[S.RAM_BASE] = 0;
@@ -111,7 +116,10 @@ export class GpuMachines {
     return g;
   }
 
-  writeState(machine: number, s: Uint32Array) { this.device.queue.writeBuffer(this.state, machine * S.WORDS * 4, s); }
+  writeState(machine: number, s: Uint32Array) {
+    if (s[S.FLAGS] & F_RVC && !this.rvc) throw new Error('machine with the C extension: create the GPU machines with `rvc`');
+    this.device.queue.writeBuffer(this.state, machine * S.WORDS * 4, s);
+  }
   writeRam(wordOffset: number, data: Uint32Array) { this.device.queue.writeBuffer(this.ram, wordOffset * 4, data); }
   writeIo(machine: number, data: Uint32Array) { this.device.queue.writeBuffer(this.io, machine * IO_WORDS * 4, data); }
 

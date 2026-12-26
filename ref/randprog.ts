@@ -3,7 +3,8 @@
 // stream keeps going through illegal instructions, misaligned jumps, privilege changes, timer interrupts,
 // UART/CLINT/PLIC accesses and CSR churn. Deterministic per seed.
 import { Machine } from './machine.ts';
-import { S, MAP } from './layout.ts';
+import { S, MAP, F_RVC } from './layout.ts';
+import { expand } from './compressed.ts';
 
 export const RAND_RAM = 64 * 1024;
 const DATA = 0x8000c000;      // x30: data base, loads/stores use x30 ± 2 KiB
@@ -44,11 +45,34 @@ const CSRS_RO = [0xc00, 0xc01, 0xc02, 0xc80, 0xc81, 0xc82, 0x301, 0xf14, 0xf11, 
 const L1 = 0x8000b000, L0 = 0x8000c000, PAGED_VA = 0x40000000;
 const SATP_ON = (0x80000000 | (L1 >>> 12)) >>> 0;
 
-export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boolean } = {}): Machine {
+/** Trap handler of programs with 16-bit instructions: skips two bytes, so that the second half of an instruction runs too as
+ *  whatever it looks like. After a jump to nowhere it goes on somewhere in the body (the
+ *  cycle counter says where), with the reserved registers restored by `fix`. */
+function handlerC(cause: number, epc: number, scratch: number, body: number, fix: number[], rest: number[]): number[] {
+  const again = [...li(30, body), itype(0xc00, 0, 2, 31, 0x73), itype(0x7fe, 31, 7, 31, 0x13), itype(2, 31, 1, 31, 0x13), rtype(0, 30, 31, 0, 30, 0x33), itype(scratch, 30, 1, 0, 0x73), ...fix, itype(scratch, 0, 2, 31, 0x73)];
+  return [itype(cause, 0, 2, 31, 0x73), itype(-12, 31, 0, 31, 0x13), btype(6 * 4, 0, 31, 0), itype(11, 31, 0, 31, 0x13), btype(4 * 4, 0, 31, 0),
+    itype(epc, 0, 2, 31, 0x73), itype(2, 31, 0, 31, 0x13), jtype((again.length + 1) * 4, 0), ...again, itype(epc, 31, 1, 0, 0x73), ...rest];
+}
+
+/** Jumps back or anywhere: in the wrong place it would shorten the program to a small loop. */
+const strays = (i: number) => (i & 0x7f) === 0x67 || ((i & 0x7f) === 0x6f && (i >>> 31 === 1 || i >>> 12 === 0)) || ((i & 0x7f) === 0x63 && (i >>> 31 === 1 || (i & 0xfe000f80) === 0));
+
+/** A random 16-bit instruction that keeps the reserved registers (dst < `limit`) and jumps only forward, not far. */
+function randomC(r: (n: number) => number, limit: number): number {
+  for (;;) {
+    const h = r(0x10000), i = expand(h), op = i & 0x7f, rd = i >>> 7 & 31;
+    if ((h & 3) === 3 || (i === 0 && r(8))) continue;
+    if (strays(i) || (op === 0x6f && ((i >>> 21 & 0x3ff) > 32 || i >>> 20 & 1))) continue;
+    if (op !== 0x63 && op !== 0x23 && rd >= limit) continue;
+    return h;
+  }
+}
+
+export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boolean; rvc?: boolean } = {}): Machine {
   const r = rng(seed);
   const pick = <T>(a: T[]) => a[r(a.length)];
   const reg = () => r(32);
-  const paging = !!opts.paging;
+  const paging = !!opts.paging, rvc = !!opts.rvc;
   // x1..x29 (paging: x1..x24); x30 = data base, x31 = trap handlers' scratch, paging: x25..x27 reserved
   const dst = () => 1 + r(paging ? 24 : 29);
   const w: number[] = [];
@@ -57,9 +81,10 @@ export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boo
   // Prologue: trap vectors, data base, sepc, random registers.
   const handlerAt = 3 + 3 + 2 + 3 + 29 * 2 + 1;  // index of the M handler: after the prologue below
   w.push(...li(31, MAP.RAM + handlerAt * 4)); w.push(itype(0x305, 31, 1, 0, 0x73));            // csrw mtvec
-  w.push(...li(31, MAP.RAM + (handlerAt + 9) * 4)); w.push(itype(0x105, 31, 1, 0, 0x73));      // csrw stvec
+  const mLen = rvc ? 40 : 9, sLen = rvc ? 32 : 4;
+  w.push(...li(31, MAP.RAM + (handlerAt + mLen) * 4)); w.push(itype(0x105, 31, 1, 0, 0x73));   // csrw stvec
   w.push(...li(30, DATA));
-  const bodyAt = handlerAt + 9 + 4;
+  const bodyAt = handlerAt + mLen + sLen;
   w.push(...li(31, MAP.RAM + bodyAt * 4)); w.push(itype(0x141, 31, 1, 0, 0x73));               // csrw sepc
   for (let i = 1; i <= 29; i++) {
     const v = paging && i === 27 ? SATP_ON : paging && i === 26 ? codePte : paging && i === 25 ? PAGED_VA + (r(16) << 12) : r(3) ? pick(INTERESTING) : r(0x7fffffff) * (r(2) ? 1 : -1);
@@ -68,12 +93,19 @@ export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boo
   w.push(jtype((bodyAt - w.length) * 4, 0));
   if (w.length !== handlerAt) throw new Error('prologue layout');
   // M handler: skip the instruction, return to M (paging mode: clear MPP[1], i.e. return to S, or U if from U).
-  if (paging) w.push(itype(0x341, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x341, 31, 1, 0, 0x73),
+  if (rvc) {
+    const body = MAP.RAM + bodyAt * 4, fix = [...li(30, DATA), ...(paging ? [...li(27, SATP_ON), ...li(26, codePte), ...li(25, PAGED_VA)] : [])];
+    const calm = [itype(0x180, 0, 1, 0, 0x73), utype(1, 31, 0x37), itype(-0x800, 31, 0, 31, 0x13), itype(0x300, 31, 2, 0, 0x73)];  // paging off, return to S-mode
+    const pad = (h: number[], n: number) => { if (h.length > n) throw new Error('handler too long'); return [...h, ...Array(n - h.length).fill(0)]; };
+    w.push(...pad(handlerC(0x342, 0x341, 0x340, body, [...fix, ...(paging ? calm : [])], paging ? [utype(1, 31, 0x37), itype(0x300, 31, 3, 0, 0x73), 0x30200073]
+      : [utype(2, 31, 0x37), itype(-0x800, 31, 0, 31, 0x13), itype(0x300, 31, 2, 0, 0x73), 0x30200073]), mLen));
+    w.push(...pad(handlerC(0x142, 0x141, 0x140, body, fix, [0x10200073]), sLen));
+  } else if (paging) w.push(itype(0x341, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x341, 31, 1, 0, 0x73),
     utype(1, 31, 0x37), itype(0x300, 31, 3, 0, 0x73), 0x30200073, 0, 0, 0);
   else w.push(itype(0x341, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x341, 31, 1, 0, 0x73),
     utype(2, 31, 0x37), itype(-0x800, 31, 0, 31, 0x13), itype(0x300, 31, 2, 0, 0x73), 0x30200073, 0, 0);
   // S handler: skip the instruction, return.
-  w.push(itype(0x141, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x141, 31, 1, 0, 0x73), 0x10200073);
+  if (!rvc) w.push(itype(0x141, 0, 2, 31, 0x73), itype(4, 31, 0, 31, 0x13), itype(0x141, 31, 1, 0, 0x73), 0x10200073);
   if (w.length !== bodyAt) throw new Error('handler layout');
 
   const end = bodyAt + bodyLen;
@@ -131,11 +163,33 @@ export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boo
       if (r(2)) w.push(stype(off & 0xfff, reg(), 29, 2)); else w.push(itype(off & 0xfff, 29, 2, dst(), 0x03));
     } else w.push(...li(dst(), pick(INTERESTING)));
   }
-  while (w.length < end) w.push(itype(0, 0, 0, 0, 0x13));
+  if (rvc) {
+    // About as many 16-bit instructions in between: half of the 32-bit ones now start in the middle of a word.
+    let jump = 0;
+    const h: number[] = [], max = (Math.min(CODE_MAX_WORDS, end + bodyLen) - bodyAt - 8) * 2;
+    // Leaves an instruction out if its second half, taken as the start of an instruction, would stray.
+    const put = (...n: number[]) => {
+      const t = [...h, ...n], at = h.length;
+      for (let p = Math.max(0, at - 1); p < t.length; p++) if (p !== at && strays((t[p] & 3) !== 3 ? expand(t[p]) : (t[p] | (t[p + 1] ?? 0) << 16) >>> 0)) return;
+      h.push(...n);
+    };
+    for (const i of w.splice(bodyAt)) {
+      if (h.length > max) break;
+      put(i & 0xffff, i >>> 16);
+      while (r(2)) {
+        if (r(8) || h.length - jump < 16) { put(randomC(r, paging ? 25 : 30)); continue; }
+        jump = h.length;                 // auipc x28, 0; c.addi x28, 8 to 28; c.jr or c.jalr x28: never onto the next of these
+        const at = utype(0, 28, 0x17);
+        h.push(at & 0xffff, at >>> 16, 0x0e01 | (8 + 2 * r(11)) << 2, 0x8e02 | r(2) << 12);
+      }
+    }
+    if (h.length & 1) h.push(0x0001);
+    for (let i = 0; i < h.length; i += 2) w.push((h[i] | h[i + 1] << 16) >>> 0);
+  } else while (w.length < end) w.push(itype(0, 0, 0, 0, 0x13));
   w.push(jtype((bodyAt - w.length) * 4, 0));
   if (w.length > CODE_MAX_WORDS) throw new Error('program too long');
 
-  const m = new Machine(RAND_RAM);
+  const m = new Machine(RAND_RAM, rvc ? F_RVC : 0);
   m.ram.set(w);
   for (let i = 0; i < 4096; i++) m.ram[(DATA - MAP.RAM - 2048) / 4 + i] = r(0xffffffff) ^ (r(0x10000) << 16);
   if (paging) {

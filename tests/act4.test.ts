@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { testMachine } from '../ref/boot.ts';
-import { S } from '../ref/layout.ts';
+import { S, F_RVC } from '../ref/layout.ts';
 import { drainTx } from '../ref/io.ts';
 import { machineFile } from '../ref/machinefile.ts';
 import { fnvWords, ramHash } from '../ref/hash.ts';
@@ -19,7 +19,9 @@ const report = (engine: string, failed: string[]) => {
   assert.deepEqual(failed, []);
 };
 
-const load = (n: string) => testMachine(readFileSync(`${DIR}/${n}`), RAM);
+// ima/ holds the tests for the machine without, imac/ those for the machine with the C extension.
+const flags = (n: string) => n.startsWith('imac/') ? F_RVC : 0;
+const load = (n: string) => testMachine(readFileSync(`${DIR}/${n}`), RAM, flags(n));
 test('ACT 4 on the reference machine', { skip }, () => {
   const failed: string[] = [];
   for (const n of names) {
@@ -42,16 +44,17 @@ test('ACT 4 on the native engine', { skip: skip || !existsSync(NATIVE) && 'nativ
   report('native', failed);
 });
 for (const core of ['general', 'campaign'] as const) test(`ACT 4 on the GPU, ${core} core`, { skip }, async () => {
+  const sets = [0, F_RVC].map((f) => ({ flags: f, names: names.filter((n) => flags(n) === f) }));
   const { browser, page } = await openPage({ quiet: true });
   try {
-    const halt = await page.evaluate(async ({ names, dir, core, ram }) => {
+    const halt = await page.evaluate(async ({ sets, dir, core, ram }) => {
       const { getDevice } = await import('/gpu/device.ts' as string), { runTestsOnGpu } = await import('/gpu/testrun.ts' as string), device = await getDevice(), halt: number[] = [];
-      for (let i = 0; i < names.length; i += 256) {
+      for (const { names, flags } of sets) for (let i = 0; i < names.length; i += 256) {
         const elfs = await Promise.all(names.slice(i, i + 256).map(async (n) => new Uint8Array(await (await fetch(`/${dir}/${n}`)).arrayBuffer())));
-        halt.push(...(await runTestsOnGpu(device, elfs, 20000, 200, core, ram)).halt);
+        halt.push(...(await runTestsOnGpu(device, elfs, 20000, 200, core, ram, flags)).halt);
       }
       return halt;
-    }, { names, dir: DIR, core, ram: RAM });
-    report(`GPU ${core} core`, names.filter((_, i) => halt[i] !== 1));
+    }, { sets, dir: DIR, core, ram: RAM });
+    report(`GPU ${core} core`, sets.flatMap((s) => s.names).filter((_, i) => halt[i] !== 1));
   } finally { await browser.close(); }
 });

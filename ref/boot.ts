@@ -7,9 +7,9 @@ import { buildDtb, machineDt } from './dtb.ts';
 export const TEST_RAM = 1 << 20;
 
 /** A reference machine with a riscv-tests ELF loaded: pc at entry, tohost watched. */
-export function testMachine(elfBytes: Uint8Array, ramBytes = TEST_RAM): Machine {
+export function testMachine(elfBytes: Uint8Array, ramBytes = TEST_RAM, flags = 0): Machine {
   const elf = parseElf(elfBytes);
-  const m = new Machine(ramBytes);
+  const m = new Machine(ramBytes, flags);
   loadInto(elf, m.ram, MAP.RAM);
   m.s[S.PC] = elf.entry;
   m.s[S.TOHOST] = elf.symbols.get('tohost') ?? 0;

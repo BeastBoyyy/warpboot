@@ -1,9 +1,12 @@
-"""Describes WarpBoot to the official RISC-V tests (ACT 4): python config.py <riscv-arch-test checkout> <output directory>
+"""Describes WarpBoot to the official RISC-V tests (ACT 4): python config.py <riscv-arch-test checkout> <output directory> [c]
+With `c`: a machine with the C extension (F_RVC in ref/layout.ts).
 
 It starts from the tests' own files for the closest core (CVA6, 32 bit, runs Linux) and changes what is different here."""
 import json, pathlib, re, sys
 
 src, out = pathlib.Path(sys.argv[1]) / 'config/cores/cva6/fpga_linux_cv32a6', pathlib.Path(sys.argv[2])
+RVC = sys.argv[3:] == ['c']
+NAME = 'warpboot-c' if RVC else 'warpboot'
 out.mkdir(parents=True, exist_ok=True)
 RAM = 0x400000  # 4 MiB: many machines fit on the GPU
 
@@ -13,12 +16,12 @@ def sub(text, pattern, new):
     return text
 
 # ---- the RISC-V Unified Database file: extensions and parameters
-t = (src / 'fpga_linux_cv32a6.yaml').read_text(encoding='utf8').replace('fpga_linux_cv32a6', 'warpboot')
-t = sub(t, r'^description:.*', 'description: WarpBoot, RV32IMA with M, S and U mode, Sv32')
-for e in 'B C Zca Zba Zbb Zbs Zbc Zbkc Zbkb Zbkx Zkn Zknd Zkne Zknh Zicbom'.split():
+t = (src / 'fpga_linux_cv32a6.yaml').read_text(encoding='utf8').replace('fpga_linux_cv32a6', NAME)
+t = sub(t, r'^description:.*', f'description: WarpBoot, RV32IMA{"C" * RVC} with M, S and U mode, Sv32')
+for e in ([] if RVC else ['C', 'Zca']) + 'B Zba Zbb Zbs Zbc Zbkc Zbkb Zbkx Zkn Zknd Zkne Zknh Zicbom'.split():
     t = sub(t, rf'^  - name: {e}\n    version:.*\n', '')
 t = sub(t, r'^params:\n', ''.join(f'  - name: {e}\n    version: = 1.0.0\n' for e in 'Zicclsm Svade Sstvecd Sscounterenw Ssccptr'.split()) + 'params:\n')
-t = sub(t, r'^  (MUTABLE_MISA_[BC]|CACHE_BLOCK_SIZE|FORCE_UPGRADE_CBO_INVAL_TO_FLUSH|HPM_COUNTER\d_WIDTH|PMP_\w+|NUM_USABLE_PMP_ENTRIES|ARCH_ID_VALUE|IMP_ID_VALUE):.*\n', '')
+t = sub(t, rf'^  (MUTABLE_MISA_[{"B" if RVC else "BC"}]|CACHE_BLOCK_SIZE|FORCE_UPGRADE_CBO_INVAL_TO_FLUSH|HPM_COUNTER\d_WIDTH|PMP_\w+|NUM_USABLE_PMP_ENTRIES|ARCH_ID_VALUE|IMP_ID_VALUE):.*\n', '')
 t = sub(t, r'^  # Zicbom.*\n', '')
 t = sub(t, r'^  HPM_EVENTS:\n(    - .*\n)+', '')  # there are no such counters
 t = sub(t, r'^  HPM_COUNTER_EN:\n(    - .*\n)+', '  HPM_COUNTER_EN:\n' + '    - false\n' * 32)
@@ -30,7 +33,7 @@ for k, v in {
     'MTVEC_BASE_ALIGNMENT_VECTORED': '4', 'STVEC_BASE_ALIGNMENT_VECTORED': '4', 'ASID_WIDTH': '0', 'NUM_PMP_ENTRIES': '0',
 }.items():
     t = sub(t, rf'^  {k}:.*', f'  {k}: {v}')
-(out / 'warpboot.yaml').write_text(t, encoding='utf8')
+(out / f'{NAME}.yaml').write_text(t, encoding='utf8')
 
 # ---- the reference model (Sail)
 t = re.sub(r'^\s*//.*$', '', (src / 'sail.json').read_text(encoding='utf8'), flags=re.M)
@@ -53,13 +56,13 @@ for r in mem['regions']:
 plat.update(vendorid=0, archid=0, instructions_per_tick=1)
 plat['clint']['size'] = 0x10000
 plat['reservation']['reservation_set_size_exp'] = 2
-for e in 'B Zicbom Zca Zba Zbb Zbs Zbc Zbkb Zbkc Zbkx Zknd Zkne Zknh'.split(): ext[e]['supported'] = False
+for e in ([] if RVC else ['Zca']) + 'B Zicbom Zba Zbb Zbs Zbc Zbkb Zbkc Zbkx Zknd Zkne Zknh'.split(): ext[e]['supported'] = False
 for e in 'Zicclsm Svade Sstvecd Sscounterenw Ssccptr'.split(): ext[e]['supported'] = True
 (out / 'sail.json').write_text(json.dumps(d, indent=1), encoding='utf8')
 
 # ---- linker script, compiler, and what a test does to print, stop and raise interrupts
 (out / 'link.ld').write_text(sub((src / 'link.ld').read_text(encoding='utf8'), r'^RAM_LENGTH = .*', f'RAM_LENGTH = {RAM:#x};'), encoding='utf8')
-(out / 'test_config.yaml').write_text((src / 'test_config.yaml').read_text(encoding='utf8').replace('fpga_linux_cv32a6', 'warpboot'), encoding='utf8')
+(out / 'test_config.yaml').write_text((src / 'test_config.yaml').read_text(encoding='utf8').replace('fpga_linux_cv32a6', NAME), encoding='utf8')
 t = (src / 'rvmodel_macros.h').read_text(encoding='utf8')
 t = sub(t, r'^  sw   _R1, 0\(_R2\)  ', '  sb   _R1, 0(_R2)  ')
 t = sub(t, r'^// #define RVMODEL_ACCESS_FAULT_ADDRESS.*', '#define RVMODEL_ACCESS_FAULT_ADDRESS 0x50000000')

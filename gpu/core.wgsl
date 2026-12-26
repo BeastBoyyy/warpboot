@@ -17,6 +17,7 @@ const MS_MPP: u32 = 6144u; const MS_MPRV: u32 = 131072u; const MS_SUM: u32 = 262
 const MS_TVM: u32 = 1048576u; const MS_TW: u32 = 2097152u; const MS_TSR: u32 = 4194304u;
 const MSTATUS_W: u32 = 0x7e19aau;
 const SSTATUS_W: u32 = 0xc0122u;
+override RVC: bool = false;  // some machine has 16-bit instructions (F_RVC); the test alone costs 6%
 const ACC_FETCH: u32 = 0u; const ACC_LOAD: u32 = 1u; const ACC_STORE: u32 = 2u;
 const NONE: u32 = 0xffffffffu;
 const HALT_SHUTDOWN: u32 = 0x5555u;
@@ -436,7 +437,7 @@ fn csr_read(csr: u32) -> u32 {
     case 0x144u: { return s_MIP & s_MIDELEG; }
     case 0x180u: { if (!(s_PRIV == 1u && (s_MSTATUS & MS_TVM) != 0u)) { return s_SATP; } }
     case 0x300u: { return s_MSTATUS; }
-    case 0x301u: { return MISA; }
+    case 0x301u: { return MISA | ((s_FLAGS & F_RVC) << 1u); }
     case 0x302u: { return s_MEDELEG; }
     case 0x303u: { return s_MIDELEG; }
     case 0x304u: { return s_MIE; }
@@ -478,7 +479,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x106u: { s_SCOUNTEREN = v; }
     case 0x10au: { s_EXTRA = (s_EXTRA & ~2u) | ((v & 1u) << 1u); }
     case 0x140u: { s_SSCRATCH = v; }
-    case 0x141u: { s_SEPC = v & ~3u; }
+    case 0x141u: { s_SEPC = v & ~unaligned(); }
     case 0x142u: { s_SCAUSE = v; }
     case 0x143u: { s_STVAL = v; }
     case 0x144u: { let m = s_MIDELEG & 2u; s_MIP = (s_MIP & ~m) | (v & m); }
@@ -495,7 +496,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x306u: { s_MCOUNTEREN = v; }
     case 0x30au: { s_EXTRA = (s_EXTRA & ~1u) | (v & 1u); }
     case 0x340u: { s_MSCRATCH = v; }
-    case 0x341u: { s_MEPC = v & ~3u; }
+    case 0x341u: { s_MEPC = v & ~unaligned(); }
     case 0x342u: { s_MCAUSE = v; }
     case 0x343u: { s_MTVAL = v; }
     case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); s_EXTRA = (s_EXTRA & ~0x200u) | (v & 0x200u); update_irq(); }
@@ -519,6 +520,9 @@ fn mulhu(a: u32, b: u32) -> u32 {
   return hh + (lh >> 16u) + (hl >> 16u) + (mid >> 16u);
 }
 
+/** Address bits that must be 0 in a jump target. */
+fn unaligned() -> u32 { return select(3u, 1u, RVC && (s_FLAGS & F_RVC) != 0u); }
+
 // Returns false if the instruction stalled (no effect, retry later).
 fn exec() -> bool {
   let pc = s_PC;
@@ -538,6 +542,22 @@ fn exec() -> bool {
       } else { raise(1u, pc); }
     }
   }
+  var size = 4u;
+  if (RVC && (s_FLAGS & F_RVC) != 0u && exc == NONE) {
+    if ((pc & 2u) != 0u) { inst = inst >> 16u; }
+    if ((inst & 3u) != 3u) {
+      size = 2u;
+      let h = inst & 0xffffu;
+      inst = expand(h);
+      if (inst == 0u) { raise(2u, h); }
+    } else if ((pc & 2u) != 0u) {   // the other half: maybe on the next page
+      let ipa = translate(pc + 2u, ACC_FETCH);
+      if (exc == NONE) {
+        let off = ipa - MAP_RAM;
+        if (off < s_RAM_SIZE) { inst |= ram[ram_index(off & ~3u)] << 16u; } else { raise(1u, pc + 2u); }
+      }
+    }
+  }
   if (exc != NONE) { trap(exc, tval); tick(); return true; }
 
   let op = inst & 0x7fu;
@@ -548,7 +568,7 @@ fn exec() -> bool {
   let a = XW[(rs1) * 64u + LID];
   let b = XW[(rs2) * 64u + LID];
   let immi = u32(sx(inst) >> 20u);
-  var npc = pc + 4u;
+  var npc = pc + size;
   var v = 0u;
   var wr = true;
   var instret_written = false;
@@ -559,13 +579,13 @@ fn exec() -> bool {
     case 0x6fu: {
       let imm = (u32(sx(inst) >> 11u) & 0xfff00000u) | (inst & 0xff000u) | ((inst >> 9u) & 0x800u) | ((inst >> 20u) & 0x7feu);
       let t = pc + imm;
-      if ((t & 3u) != 0u) { raise(0u, t); } else { v = npc; npc = t; }
+      if ((t & unaligned()) != 0u) { raise(0u, t); } else { v = npc; npc = t; }
     }
     case 0x67u: {
       if (f3 != 0u) { raise(2u, inst); }
       else {
         let t = (a + immi) & ~1u;
-        if ((t & 3u) != 0u) { raise(0u, t); } else { v = npc; npc = t; }
+        if ((t & unaligned()) != 0u) { raise(0u, t); } else { v = npc; npc = t; }
       }
     }
     case 0x63u: {
@@ -583,7 +603,7 @@ fn exec() -> bool {
       if (take) {
         let imm = (u32(sx(inst) >> 19u) & 0xfffff000u) | ((inst << 4u) & 0x800u) | ((inst >> 20u) & 0x7e0u) | ((inst >> 7u) & 0x1eu);
         let t = pc + imm;
-        if ((t & 3u) != 0u) { raise(0u, t); } else { npc = t; }
+        if ((t & unaligned()) != 0u) { raise(0u, t); } else { npc = t; }
       }
     }
     case 0x03u: {

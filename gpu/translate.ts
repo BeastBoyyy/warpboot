@@ -4,7 +4,7 @@
 // unusual case inside one (TLB miss, misaligned access), is left to the core's interpreter at that very instruction, so
 // a machine's state after n steps is the same with and without translation.
 // A trace belongs to the contents of a page: it is used only while a machine fetches from an unchanged golden page.
-import { S, IO, MAP } from '../ref/layout.ts';
+import { S, F_RVC, IO, MAP } from '../ref/layout.ts';
 import { FETCH, Machine } from '../ref/machine.ts';
 import type { Golden } from '../ref/golden.ts';
 
@@ -137,6 +137,7 @@ fn h_rem(a: u32, b: u32) -> u32 { let d = u32(abs(sx(b))); let n = u32(abs(sx(a)
 
 /** Runs the golden run once and translates about `budget` instructions of its hottest code. */
 export function translate(g: Golden, budget: number): Translation {
+  if (g.states[S.FLAGS] & F_RVC) throw new Error('no GPU translation of 16-bit instructions');
   const m = new Machine(g.pages * 4096), s = m.s;
   s.set(g.states.subarray(0, S.WORDS)); m.ram.set(g.base); m.io.set(g.io);
   m.io[IO.TX_HEAD] = s[S.TXH]; m.io[IO.RX_TAIL] = s[S.RXT];

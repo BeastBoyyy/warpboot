@@ -57,20 +57,33 @@ const NONE: u8 = 255;
 #[derive(Clone, Copy)]
 struct Regs { of: [u8; 32], guest: [u8; 9], used: [u32; 9], dirty: u32, clock: u32 }  // of: guest -> index in HOST
 /// Code that is rarely reached goes behind the block.
-enum Cold { Slow { from: usize, back: usize, regs: Regs, pc: u32, k: u32 }, Exit { from: usize, regs: Regs, to: u32, k: u32 } }
+enum Cold { Slow { from: usize, back: usize, regs: Regs, pc: u32, next: u32, k: u32 }, Exit { from: usize, regs: Regs, to: u32, k: u32 } }
+
+/// `next` of an instruction that always jumps: no jump goes there.
+const NOWHERE: u32 = 1;
+
+/// The instruction at `pc` (RAM offset `off` is on its page) and its length. 0 if it is illegal or half on the next page.
+fn decode(ram: &[u32], off: u32, pc: u32, rvc: bool) -> (u32, u32) {
+    let at = ((off & !0xfff) >> 2 | pc >> 2 & 1023) as usize;
+    let i = ram[at];
+    if !rvc { return (i, 4); }
+    let i = if pc & 2 != 0 { i >> 16 } else { i };
+    if i & 3 != 3 { return (expand(i & 0xffff), 2); }
+    if pc & 2 == 0 { (i, 4) } else if pc >> 2 & 1023 == 1023 { (0, 4) } else { (i | ram[at + 1] << 16, 4) }
+}
 
 fn key(pc: u32, page: u32, ctx: u32) -> u64 { (pc as u64) << 32 | (page as u64) << 8 | (ctx & 0xff) as u64 }
 
-/// One guest instruction outside of translated code's reach. Returns 0 to go on in the block, 2 to go on at the new pc, 1 to leave.
-extern "sysv64" fn slow(m: *mut M, left: u64) -> u32 {
+/// One guest instruction outside of translated code's reach. Returns 0 to go on in the block (at `next`), 2 to go on at the new pc, 1 to leave.
+extern "sysv64" fn slow(m: *mut M, left: u64, next: u32) -> u32 {
     // SAFETY: called from a block that Machine::run_translated entered with this machine; nothing else uses it meanwhile.
     let m = unsafe { &mut *m };
     m.sync(left);
-    let (ctx, cmp, pc) = (m.j.ctx, m.timer(), m.s[PC]);
+    let (ctx, cmp) = (m.j.ctx, m.timer());
     if !m.exec() { m.j.stalled = true; return 1; }
     m.j.left -= 1;
     if m.att && !m.j.clock { m.settled(cmp); }
-    if m.att { 1 } else if m.s[PC] != pc.wrapping_add(4) || m.j.ctx != ctx { 2 } else { 0 }
+    if m.att { 1 } else if m.s[PC] != next || m.j.ctx != ctx { 2 } else { 0 }
 }
 
 impl M {
@@ -87,10 +100,10 @@ impl M {
                 // Cold code, up to the next jump.
                 link = 0;
                 loop {
-                    let next = self.s[PC].wrapping_add(4);
+                    let pc = self.s[PC];
                     if !self.exec() { return false; }
                     self.j.left -= 1;
-                    if self.s[PC] != next || self.j.left == 0 || self.att { break; }
+                    if self.s[PC].wrapping_sub(pc) > 4 || self.j.left == 0 || self.att { break; }
                 }
                 continue
             };
@@ -133,7 +146,7 @@ impl M {
                 *n = 0;
                 if j.pos + (32 << 10) > COLD || j.cold + (32 << 10) > CODE { j.clear(&mut self.j); link = 0; }
                 let new = !j.pages.contains_key(&(off >> 12));
-                let b = j.translate(&self.ram, pc, off, self.ctx_f, self.ctx_d);
+                let b = j.translate(&self.ram, pc, off, self.ctx_f, self.ctx_d, self.s[FLAGS] & F_RVC != 0);
                 j.blocks.insert(k, b);
                 j.pages.get_mut(&(off >> 12)).unwrap().keys.push(k);
                 if new { for e in self.tlb[STORE].iter_mut() { e.tag = 0; } }
@@ -290,10 +303,10 @@ impl Jit {
         self.jump_to(0xe9, miss);
     }
     /// The guest registers that the block at `head` uses and writes (bit masks) if it jumps back to its own start.
-    fn loop_registers(ram: &[u32], head: u32, off: u32) -> Option<(u32, u32)> {
+    fn loop_registers(ram: &[u32], head: u32, off: u32, rvc: bool) -> Option<(u32, u32)> {
         let (mut pc, mut k, mut used, mut written, mut loops) = (head, 0, 0u32, 0u32, false);
         while k < MAX && (pc ^ head) >> 12 == 0 {
-            let i = ram[((off & !0xfff) >> 2 | pc >> 2 & 1023) as usize];
+            let (i, size) = decode(ram, off, pc, rvc);
             let (op, rd) = (i & 0x7f, i >> 7 & 31);
             used |= 1 << (i >> 15 & 31) | 1 << (i >> 20 & 31);           // more than it reads in some formats: harmless
             if op != 0x63 && op != 0x23 { written |= 1 << rd; }
@@ -303,14 +316,14 @@ impl Jit {
                 0x6f => {
                     let to = pc.wrapping_add(((i as i32 >> 11) as u32 & 0xfff0_0000) | (i & 0xff000) | (i >> 9 & 0x800) | (i >> 20 & 0x7fe));
                     if to == head { loops = true; }
-                    if (to ^ head) >> 12 == 0 && to != head && to & 3 == 0 && k < MAX / 2 { pc = to; continue; }
+                    if (to ^ head) >> 12 == 0 && to != head && to & if rvc { 1 } else { 3 } == 0 && k < MAX / 2 { pc = to; continue; }
                     break;
                 }
                 0x67 => break,
                 0x73 if i >> 12 & 7 == 0 => break,
                 _ => {}
             }
-            pc = pc.wrapping_add(4);
+            pc = pc.wrapping_add(size);
         }
         let (used, written) = ((used | written) & !1, written & !1);
         (loops && used.count_ones() <= 9).then_some((used, written))
@@ -332,7 +345,7 @@ impl Jit {
         miss
     }
 
-    fn translate(&mut self, ram: &[u32], head: u32, off: u32, ctx_f: u32, ctx_d: u32) -> u32 {
+    fn translate(&mut self, ram: &[u32], head: u32, off: u32, ctx_f: u32, ctx_d: u32, rvc: bool) -> u32 {
         self.pos = (self.pos + 15) & !15;
         let start = self.pos;
         let mut r = Regs { of: [NONE; 32], guest: [NONE; 9], used: [0; 9], dirty: 0, clock: 0 };
@@ -340,29 +353,30 @@ impl Jit {
         self.ri(1, 7, R15, 0x7fff_ffff);
         let mut at = Head { pc: head, top: start, fixed: false, max_at: vec![self.pos - 4].into() };
         let bail = self.jump(0x82);
-        if let Some((used, written)) = Self::loop_registers(ram, head, off) {
+        if let Some((used, written)) = Self::loop_registers(ram, head, off, rvc) {
             // All registers are loaded here and stay in place; what the loop writes counts as changed from the start.
             for g in 1..32 { if used >> g & 1 != 0 { self.take(&mut r, g, [0; 2], true); } }
             r.dirty = written;
             at.top = self.pos;
             at.fixed = true;
         }
-        let (mut pc, mut k, user) = (head, 0u32, ctx_f & 0x90 == 0);
+        let (mut pc, mut k, user, unaligned) = (head, 0u32, ctx_f & 0x90 == 0, if rvc { 1 } else { 3 });
         let mut words = [0u64; 16];
         // Every arm either falls out of the match (go on behind the instruction) or breaks (the block ends).
         loop {
             if k >= MAX || (pc ^ head) >> 12 != 0 { self.exit(&r, pc, k, &at); break; }
             let w = pc >> 2 & 1023;
             words[(w >> 6) as usize] |= 1 << (w & 63);
-            let i = ram[((off & !0xfff) >> 2 | w) as usize];
+            let (i, size) = decode(ram, off, pc, rvc);
+            if rvc && size == 4 && w < 1023 { words[(w + 1 >> 6) as usize] |= 1 << (w + 1 & 63); }
             let (op, rd, f3, a, b, f7, imm) = (i & 0x7f, i >> 7 & 31, i >> 12 & 7, i >> 15 & 31, i >> 20 & 31, i >> 25, (i as i32 >> 20) as u32);
-            let next = pc.wrapping_add(4);
+            let next = pc.wrapping_add(size);
             let mut known = true;
             match op {
                 0x37 | 0x17 => if rd != 0 { let v = if op == 0x37 { i & 0xffff_f000 } else { pc.wrapping_add(i & 0xffff_f000) }; let d = self.dst(&mut r, rd, [0; 2]); self.movi(d, v); },
                 0x6f => {
                     let to = pc.wrapping_add(((i as i32 >> 11) as u32 & 0xfff0_0000) | (i & 0xff000) | (i >> 9 & 0x800) | (i >> 20 & 0x7fe));
-                    if to & 3 != 0 { known = false; } else {
+                    if to & unaligned != 0 { known = false; } else {
                         if rd != 0 { let d = self.dst(&mut r, rd, [0; 2]); self.movi(d, next); }
                         k += 1;
                         if (to ^ head) >> 12 == 0 && to != head && k < MAX / 2 { pc = to; continue; }
@@ -374,9 +388,12 @@ impl Jit {
                     let ha = self.src(&mut r, a, RAX, 0);
                     self.mov(RAX, ha);
                     if imm != 0 { self.ri(0, 0, RAX, imm); }
-                    self.bytes(&[0x83, 0xe0, 0xfe, 0xa8, 0x02]);           // and eax, -2; test al, 2
-                    let from = self.jump(0x85);
-                    cold.push(Cold::Slow { from, back: 0, regs: r, pc, k });
+                    self.ri(0, 4, RAX, !1);
+                    if !rvc {
+                        self.bytes(&[0xa8, 0x02]);                         // test al, 2
+                        let from = self.jump(0x85);
+                        cold.push(Cold::Slow { from, back: 0, regs: r, pc, next: NOWHERE, k });
+                    }
                     if rd != 0 { let d = self.dst(&mut r, rd, [0; 2]); self.movi(d, next); }
                     k += 1;
                     self.write_back(&r);
@@ -386,7 +403,7 @@ impl Jit {
                 }
                 0x63 if f3 != 2 && f3 != 3 => {
                     let to = pc.wrapping_add(((i as i32 >> 19) as u32 & 0xffff_f000) | (i << 4 & 0x800) | (i >> 20 & 0x7e0) | (i >> 7 & 0x1e));
-                    if to & 3 != 0 { known = false; } else {
+                    if to & unaligned != 0 { known = false; } else {
                         let ha = self.src(&mut r, a, RAX, b);
                         if b == 0 { self.rr(0, &[0x85], ha, ha); } else { let hb = self.src(&mut r, b, RCX, a); self.rr(0, &[0x3b], ha, hb); }
                         let cc = 0x80 | [4, 5, 0, 0, 12, 13, 2, 3][f3 as usize];
@@ -412,7 +429,7 @@ impl Jit {
                     let from = self.tlb(LOAD, 1 << (f3 & 3), ctx_d);
                     self.ram(match f3 { 0 => &[0x0f, 0xbe], 1 => &[0x0f, 0xbf], 2 => &[0x8b], 4 => &[0x0f, 0xb6], _ => &[0x0f, 0xb7] }, d, false);
                     if rd != 0 { r.dirty |= 1 << rd; }
-                    cold.push(Cold::Slow { from, back: self.pos, regs, pc, k });
+                    cold.push(Cold::Slow { from, back: self.pos, regs, pc, next, k });
                 }
                 0x23 if f3 < 3 => {
                     let ha = self.src(&mut r, a, RAX, b);
@@ -423,7 +440,7 @@ impl Jit {
                     let from = self.tlb(STORE, 1 << f3, ctx_d);
                     if b == 0 { self.movi(RCX, 0); }
                     self.ram_store(f3, hb, user);
-                    cold.push(Cold::Slow { from, back: self.pos, regs: r, pc, k });
+                    cold.push(Cold::Slow { from, back: self.pos, regs: r, pc, next, k });
                 }
                 0x13 if !(f3 == 1 && f7 != 0 || f3 == 5 && f7 & !0x20 != 0) => if rd != 0 {
                     let ha = self.src(&mut r, a, RCX, 0);
@@ -477,7 +494,7 @@ impl Jit {
                 // sscratch, sepc, scause, stval in S-mode: plain words (sepc is masked when written)
                 0x73 if (0x140..0x144).contains(&(i >> 20)) && ctx_f & 0x90 == 0x10 && matches!(f3, 1 | 2) && (f3 == 1 || a == 0) => {
                     let at = reg([SSCRATCH, SEPC, SCAUSE, STVAL][(i >> 20 & 3) as usize] as u32);
-                    if f3 == 1 { let ha = self.src(&mut r, a, RAX, rd); self.mov(RAX, ha); if i >> 20 == 0x141 { self.ri(0, 4, RAX, !3); } }
+                    if f3 == 1 { let ha = self.src(&mut r, a, RAX, rd); self.mov(RAX, ha); if i >> 20 == 0x141 { self.ri(0, 4, RAX, !unaligned); } }
                     if rd != 0 { let d = self.dst(&mut r, rd, [0; 2]); self.rm(0, &[0x8b], d, RBX, at); }
                     if f3 == 1 { self.rm(0, &[0x89], RAX, RBX, at); }
                 }
@@ -487,7 +504,7 @@ impl Jit {
                         self.rm(0, &[0x8b], RAX, RBX, reg(MIP as u32));
                         self.rm(0, &[0x85], RAX, RBX, reg(MIE as u32));
                         let from = self.jump(0x85);
-                        cold.push(Cold::Slow { from, back: 0, regs: r, pc, k });
+                        cold.push(Cold::Slow { from, back: 0, regs: r, pc, next, k });
                     }
                     self.rm(0, &[0x8b], RAX, RBX, reg(MSTATUS as u32));
                     if rd != 0 { let d = self.dst(&mut r, rd, [0; 2]); self.mov(d, RAX); self.ri(0, 4, d, SSTATUS_W); }
@@ -533,13 +550,13 @@ impl Jit {
                         }
                     }
                     if rd != 0 { self.mov(d, RAX); r.dirty |= 1 << rd; }
-                    cold.push(Cold::Slow { from, back: self.pos, regs, pc, k });
+                    cold.push(Cold::Slow { from, back: self.pos, regs, pc, next, k });
                 }
                 _ => known = false,
             }
             if !known {
                 // The rest, inline: also ends the block if it always leaves it (jumps, ECALL and the like, CSR writes).
-                self.call_slow(&r, pc, k);
+                self.call_slow(&r, pc, next, k);
                 if op == 0x63 || op == 0x6f || op == 0x67 || (op == 0x73 && f3 == 0) { self.exit(&Regs { dirty: 0, ..r }, next, k + 1, &at); k += 1; break; }
                 self.reload(&r);
                 r.dirty = 0;
@@ -550,9 +567,9 @@ impl Jit {
         for c in cold {
             let here = self.pos;
             match c {
-                Cold::Slow { from, back, regs, pc, k } => {
+                Cold::Slow { from, back, regs, pc, next, k } => {
                     self.patch(from, here);
-                    self.call_slow(&regs, pc, k);
+                    self.call_slow(&regs, pc, next, k);
                     if back == 0 { let l = self.leave; self.jump_to(0xe9, l); } else { self.reload(&regs); self.jump_to(0xe9, back); }
                 }
                 Cold::Exit { from, regs, to, k } => { self.patch(from, here); self.exit(&regs, to, k, &at); }
@@ -583,11 +600,12 @@ impl Jit {
     /// d = condition
     fn set(&mut self, cc: u8, d: u8) { self.bytes(&[0x0f, 0x90 | cc, 0xc0, 0x0f, 0xb6, 0xc0]); self.mov(d, RAX); }
     /// Has Machine::exec do the instruction at `pc`, with everything in memory; leaves the block if it says so.
-    fn call_slow(&mut self, r: &Regs, pc: u32, k: u32) {
+    fn call_slow(&mut self, r: &Regs, pc: u32, next: u32, k: u32) {
         self.write_back(r);
         self.store_imm(reg(PC as u32), pc);
         self.rm(1, &[0x8d], 7, RBX, offset_of!(M, s) as i32 * -1);         // lea rdi, the machine
         self.rm(1, &[0x8d], 6, R15, -(k as i32));                          // lea rsi, steps left here
+        self.movi(RDX, next);
         self.bytes(&[0x48, 0xb8]); self.bytes(&(slow as *const () as u64).to_le_bytes());
         self.bytes(&[0xff, 0xd0, 0x85, 0xc0]);                             // call rax; test eax, eax
         let leave = self.leave;

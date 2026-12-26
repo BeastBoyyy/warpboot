@@ -37,6 +37,7 @@ export const S = {
 } as const;
 
 export const F_SBI = 1;   // S-mode ECALLs are SBI calls served by the machine (Linux mode, no firmware)
+export const F_RVC = 2;   // the C extension: 16-bit instructions too, and all of them start at any even address
 
 // IO rings, per machine, at IO_BASE in the IO buffer: byte counters (wrap at 2^32) and packed bytes.
 export const IO = { TX_HEAD: 0, TX_TAIL: 1, RX_HEAD: 2, RX_TAIL: 3, DATA: 4 } as const;
@@ -53,7 +54,7 @@ export const MAP = {
 } as const;
 export const UART_IRQ = 10;
 
-export const MISA = 0x40141101; // RV32 I M A S U
+export const MISA = 0x40141101; // RV32 I M A S U; with F_RVC also C (4)
 
 /** WGSL `const` declarations for every offset above, prepended to the shader source. */
 export function wgslConsts(): string {
@@ -61,7 +62,7 @@ export function wgslConsts(): string {
   for (const [k, v] of Object.entries(S)) lines.push(`const S_${k}: u32 = ${v}u;`);
   for (const [k, v] of Object.entries(IO)) lines.push(`const IO_${k}: u32 = ${v}u;`);
   for (const [k, v] of Object.entries(MAP)) lines.push(`const MAP_${k}: u32 = ${v >>> 0}u;`);
-  lines.push(`const F_SBI: u32 = ${F_SBI}u;`, `const TX_BYTES: u32 = ${TX_BYTES}u;`, `const RX_BYTES: u32 = ${RX_BYTES}u;`,
+  lines.push(`const F_SBI: u32 = ${F_SBI}u;`, `const F_RVC: u32 = ${F_RVC}u;`, `const TX_BYTES: u32 = ${TX_BYTES}u;`, `const RX_BYTES: u32 = ${RX_BYTES}u;`,
     `const UART_IRQ: u32 = ${UART_IRQ}u;`, `const MISA: u32 = ${MISA}u;`);
   return lines.join('\n') + '\n';
 }

@@ -560,7 +560,7 @@ fn csr_read(csr: u32) -> u32 {
     case 0x144u: { return s_MIP & s_MIDELEG; }
     case 0x180u: { if (!(s_PRIV == 1u && (s_MSTATUS & MS_TVM) != 0u)) { return s_SATP; } }
     case 0x300u: { return s_MSTATUS; }
-    case 0x301u: { return MISA; }
+    case 0x301u: { return MISA | ((s_FLAGS & F_RVC) << 1u); }
     case 0x302u: { return s_MEDELEG; }
     case 0x303u: { return s_MIDELEG; }
     case 0x304u: { return s_MIE; }
@@ -603,7 +603,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x106u: { s_SCOUNTEREN = v; }
     case 0x10au: { s_EXTRA = (s_EXTRA & ~2u) | ((v & 1u) << 1u); }
     case 0x140u: { s_SSCRATCH = v; }
-    case 0x141u: { s_SEPC = v & ~3u; }
+    case 0x141u: { s_SEPC = v & ~unaligned(); }
     case 0x142u: { s_SCAUSE = v; }
     case 0x143u: { s_STVAL = v; }
     case 0x144u: { let m = s_MIDELEG & 2u; s_MIP = (s_MIP & ~m) | (v & m); }
@@ -621,7 +621,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x306u: { s_MCOUNTEREN = v; }
     case 0x30au: { s_EXTRA = (s_EXTRA & ~1u) | (v & 1u); }
     case 0x340u: { s_MSCRATCH = v; }
-    case 0x341u: { s_MEPC = v & ~3u; }
+    case 0x341u: { s_MEPC = v & ~unaligned(); }
     case 0x342u: { s_MCAUSE = v; }
     case 0x343u: { s_MTVAL = v; }
     case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); s_EXTRA = (s_EXTRA & ~0x200u) | (v & 0x200u); update_irq(); }
@@ -645,10 +645,23 @@ fn mulhu(a: u32, b: u32) -> u32 {
   return hh + (lh >> 16u) + (hl >> 16u) + (mid >> 16u);
 }
 
+/** Address bits that must be 0 in a jump target. */
+fn unaligned() -> u32 { return select(3u, 1u, (s_FLAGS & F_RVC) != 0u); }
+
 // Returns false if the instruction stalled (no effect, retry later).
 // One step. Lanes of a warp usually sit at different instructions, and the GPU runs every branch any lane takes,
 // one after the other. So the common instructions share one straight path: all results are computed and selected
 // from, and loads and stores do their one memory access at the same place. The rest goes to exec_slow.
+/** The first word of the page at `va`, where the second half of an instruction is. */
+fn next_page(va: u32) -> u32 {
+  let ft = (va >> 12u) | CTXF;
+  let fe = (TLB_FETCH + ((va >> 12u) & 3u)) * 64u + LID;
+  if (TT[fe] != ft) {
+    tlb_fill(va, ACC_FETCH, fe, ft);
+    if (TT[fe] != ft) { _ = translate(va, ACC_FETCH); raise(1u, va); return 0u; }
+  }
+  return ram[TB[fe]];
+}
 fn exec() -> bool {
   let pc = s_PC;
   exc = NONE;
@@ -667,7 +680,21 @@ fn exec() -> bool {
     }
     set_page(ft, TB[fe]);
   }
-  let inst = ram[F_BASE + ((pc & 0xfffu) >> 2u)];
+  var inst = ram[F_BASE + ((pc & 0xfffu) >> 2u)];
+  var size = 4u;
+  if ((s_FLAGS & F_RVC) != 0u) {
+    if ((pc & 2u) != 0u) { inst = inst >> 16u; }
+    if ((inst & 3u) != 3u) {
+      size = 2u;
+      let h = inst & 0xffffu;
+      inst = expand(h);
+      if (inst == 0u) { raise(2u, h); }
+    } else if ((pc & 2u) != 0u) {
+      if ((pc & 0xfffu) != 0xffeu) { inst |= ram[F_BASE + ((pc & 0xfffu) >> 2u) + 1u] << 16u; }
+      else { inst |= next_page(pc + 2u) << 16u; }
+    }
+    if (exc != NONE) { trap(exc, tval); tick(); return true; }
+  }
 
   let op = inst & 0x7fu;
   let f3 = (inst >> 12u) & 7u;
@@ -703,10 +730,10 @@ fn exec() -> bool {
   let cond = select(a == b, select(lt, ltu, (f3 & 2u) != 0u), (f3 & 4u) != 0u) != ((f3 & 1u) != 0u);
   let jump = is_jal || is_jalr || (is_br && cond);
   let t = select(pc + select(immb, immj, is_jal), (a + immi) & ~1u, is_jalr);
-  let npc = select(pc + 4u, t, jump);
+  let npc = select(pc + size, t, jump);
   v = select(v, select(pc, 0u, is_lui) + immu, is_lui || is_auipc);
-  v = select(v, pc + 4u, is_jal || is_jalr);
-  hot = hot || is_lui || is_auipc || ((is_jal || is_jalr || is_br) && (!jump || (t & 3u) == 0u)) || (op == 0x0fu && f3 <= 1u);
+  v = select(v, pc + size, is_jal || is_jalr);
+  hot = hot || is_lui || is_auipc || ((is_jal || is_jalr || is_br) && (!jump || (t & unaligned()) == 0u)) || (op == 0x0fu && f3 <= 1u);
 
   // aligned loads and stores that hit the TLB
   let is_st = op == 0x23u && f3 <= 2u;
@@ -750,7 +777,7 @@ fn exec() -> bool {
       else { let m = ua - q * ub; v = select(select(m, 0u - m, na), a, b == 0u); }
     }
   }
-  if (!hot) { return exec_slow(pc, inst); }
+  if (!hot) { return exec_slow(pc, inst, size); }
   if (rd != 0u && !is_st && !is_br && op != 0x0fu) { XW[rd * 64u + LID] = v; }
   s_PC = npc;
   let lo = s_INSTRET_LO + 1u;
@@ -762,7 +789,7 @@ fn exec() -> bool {
 
 // Everything exec leaves over: memory accesses that are misaligned, missed the TLB, fault or touch a device; SYSTEM;
 // atomics; misaligned jump targets; illegal instructions.
-fn exec_slow(pc: u32, inst: u32) -> bool {
+fn exec_slow(pc: u32, inst: u32, size: u32) -> bool {
   unusual = true;
   let op = inst & 0x7fu;
   let rd = (inst >> 7u) & 31u;
@@ -772,7 +799,7 @@ fn exec_slow(pc: u32, inst: u32) -> bool {
   let a = XW[(rs1) * 64u + LID];
   let b = XW[(rs2) * 64u + LID];
   let immi = u32(sx(inst) >> 20u);
-  var npc = pc + 4u;
+  var npc = pc + size;
   var v = 0u;
   var wr = true;
   var instret_written = false;

@@ -4,7 +4,7 @@
 // the disassembly of the instructions leading to it.
 import { GpuMachines, type Core } from './machines.ts';
 import { Machine, FETCH } from '../ref/machine.ts';
-import { S, IO, IO_WORDS, MAP, TX_BYTES, RX_BYTES } from '../ref/layout.ts';
+import { S, F_RVC, IO, IO_WORDS, MAP, TX_BYTES, RX_BYTES } from '../ref/layout.ts';
 import { ramHash } from '../ref/hash.ts';
 import { disasm } from '../ref/disasm.ts';
 
@@ -83,7 +83,7 @@ export async function diffRun(device: GPUDevice, refs: Machine[], opt: DiffOptio
 
 /** Bisect the first diverging step of one machine from a matching checkpoint, then explain it. */
 async function locate(device: GPUDevice, cp: Snap, chunk: number, index: number, words: number, opt: DiffOptions): Promise<string> {
-  const g = await GpuMachines.create(device, 1, words, { core: opt.core, patch: opt.patch, poolPages: opt.cow ? words / 1024 : 0, pmapWords: words / 1024 });
+  const g = await GpuMachines.create(device, 1, words, { core: opt.core, patch: opt.patch, rvc: !!(cp.s[S.FLAGS] & F_RVC), poolPages: opt.cow ? words / 1024 : 0, pmapWords: words / 1024 });
   const at = async (k: number) => {
     const m = restore(cp);
     m.s[S.RAM_BASE] = 0; m.s[S.IO_BASE] = 0; m.s[S.PMAP_BASE] = opt.cow ? 0 : 0xffffffff;

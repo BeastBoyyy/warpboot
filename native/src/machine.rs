@@ -19,7 +19,7 @@ pub const TX_BYTES: u32 = 8192; pub const RX_BYTES: u32 = 1024;
 pub const IO_WORDS: usize = DATA + (TX_BYTES / 4) as usize + (RX_BYTES / 4) as usize;
 pub const HALT_SHUTDOWN: u32 = 0x5555;
 pub const HALT_LOOP: u32 = 0x4c4f_4f50;
-const F_SBI: u32 = 1;
+const F_SBI: u32 = 1; pub const F_RVC: u32 = 2;
 const M_RAM: u32 = 0x8000_0000; const M_UART: u32 = 0x1000_0000; const M_CLINT: u32 = 0x0200_0000; const M_PLIC: u32 = 0x0c00_0000;
 const UART_IRQ: u32 = 10;
 const MISA: u32 = 0x4014_1101;
@@ -54,6 +54,45 @@ pub struct Machine<const W: bool = false> {
     pub interpret: bool,         // never translate
     pub j: jit::Link, pub jit: Option<Box<jit::Jit>>,
     pub watch: Vec<u64>, pub touched: Vec<(u32, bool)>, pub inst: Option<u32>, // W only: bit per RAM word; (word, overwritten)
+}
+
+/// The 32-bit form of the 16-bit instruction `h`; 0 if it is illegal or reserved. Explained in ref/compressed.ts.
+pub fn expand(h: u32) -> u32 {
+    let op = |f7: u32, rs2: u32, rs1: u32, f3: u32, rd: u32, code: u32| f7 << 25 | rs2 << 20 | rs1 << 15 | f3 << 12 | rd << 7 | code;
+    let store = |imm: u32, rs2: u32, rs1: u32| op(imm >> 5, rs2, rs1, 2, imm & 31, 0x23);
+    let (r, r2, p1, p2, b12) = (h >> 7 & 31, h >> 2 & 31, 8 + (h >> 7 & 7), 8 + (h >> 2 & 7), h >> 12 & 1);
+    let imm = r2.wrapping_sub(b12 << 5);
+    let wide = h >> 7 & 0x38 | h >> 4 & 4 | h << 1 & 0x40;
+    match (h & 3) << 3 | h >> 13 & 7 {
+        0 => { let n = h >> 7 & 0x30 | h >> 1 & 0x3c0 | h >> 4 & 4 | h >> 2 & 8; if n != 0 { op(0, n, 2, 0, p2, 0x13) } else { 0 } }
+        2 => op(0, wide, p1, 2, p2, 0x03),
+        6 => store(wide, p2, p1),
+        8 => op(0, imm, r, 0, r, 0x13),
+        9 | 13 => {
+            let i = h >> 1 & 0x800 | h >> 7 & 0x10 | h >> 1 & 0x300 | h << 2 & 0x400 | h >> 1 & 0x40 | h << 1 & 0x80 | h >> 2 & 0xe | h << 3 & 0x20;
+            let i = ((i << 20) as i32 >> 20) as u32;
+            (i & 0x10_0000) << 11 | (i & 0x7fe) << 20 | (i & 0x800) << 9 | i & 0xff000 | (1 - (h >> 15 & 1)) << 7 | 0x6f
+        }
+        10 => op(0, imm, 0, 0, r, 0x13),
+        11 if h & 0x107c == 0 => 0,
+        11 if r != 2 => imm << 12 | r << 7 | 0x37,
+        11 => op(0, h >> 2 & 0x10 | h << 1 & 0x40 | h << 4 & 0x180 | h << 3 & 0x20 | 0u32.wrapping_sub(b12) << 9, 2, 0, 2, 0x13),
+        12 => match h >> 10 & 3 {
+            2 => op(0, imm, p1, 7, p1, 0x13),
+            _ if b12 != 0 => 0,
+            3 => { let f = h >> 5 & 3; op(if f == 0 { 0x20 } else { 0 }, p2, p1, [0, 4, 6, 7][f as usize], p1, 0x33) }
+            k => op(k << 5, r2, p1, 5, p1, 0x13),
+        },
+        14 | 15 => {
+            let i = h >> 7 & 0x18 | h << 1 & 0xc0 | h >> 2 & 6 | h << 3 & 0x20 | 0u32.wrapping_sub(b12) << 8;
+            (i & 0x1000) << 19 | (i & 0x7e0) << 20 | (i & 0x1e) << 7 | (i & 0x800) >> 4 | p1 << 15 | (h >> 13 & 1) << 12 | 0x63
+        }
+        16 if b12 == 0 => op(0, r2, r, 1, r, 0x13),
+        18 if r != 0 => op(0, h >> 7 & 0x20 | h >> 2 & 0x1c | h << 4 & 0xc0, 2, 2, r, 0x03),
+        20 => if r2 != 0 { op(0, r2, r * b12, 0, r, 0x33) } else if r != 0 { op(0, 0, r, 0, b12, 0x67) } else { b12 * 0x10_0073 },
+        22 => store(h >> 7 & 0x3c | h >> 1 & 0xc0, r2, 2),
+        _ => 0,
+    }
 }
 
 impl<const W: bool> Machine<W> {
@@ -434,7 +473,7 @@ impl<const W: bool> Machine<W> {
             0x100 => return s[MSTATUS] & SSTATUS_W, 0x104 => return s[MIE] & s[MIDELEG], 0x105 => return s[STVEC], 0x106 => return s[SCOUNTEREN],
             0x10a => return s[EXTRA] >> 1 & 1, 0x140 => return s[SSCRATCH], 0x141 => return s[SEPC], 0x142 => return s[SCAUSE], 0x143 => return s[STVAL], 0x144 => return s[MIP] & s[MIDELEG],
             0x180 => if !(s[PRIV] == 1 && s[MSTATUS] & TVM != 0) { return s[SATP] },
-            0x300 => return s[MSTATUS], 0x301 => return MISA, 0x302 => return s[MEDELEG], 0x303 => return s[MIDELEG], 0x304 => return s[MIE], 0x305 => return s[MTVEC],
+            0x300 => return s[MSTATUS], 0x301 => return if s[FLAGS] & F_RVC != 0 { MISA | 4 } else { MISA }, 0x302 => return s[MEDELEG], 0x303 => return s[MIDELEG], 0x304 => return s[MIE], 0x305 => return s[MTVEC],
             0x306 => return s[MCOUNTEREN], 0x30a => return s[EXTRA] & 1, 0x310 | 0x31a => return 0, 0x340 => return s[MSCRATCH], 0x341 => return s[MEPC], 0x342 => return s[MCAUSE], 0x343 => return s[MTVAL],
             0x344 => return s[MIP], 0x3a0 => return s[PMPCFG0], 0x3b0 => return s[PMPADDR0],
             0xb00 => return self.cyc as u32, 0xb02 => return self.ins as u32, 0xb80 => return (self.cyc >> 32) as u32, 0xb82 => return (self.ins >> 32) as u32,
@@ -462,12 +501,12 @@ impl<const W: bool> Machine<W> {
             0x100 => { s[MSTATUS] = (s[MSTATUS] & !SSTATUS_W) | (v & SSTATUS_W); self.rectx() }
             0x104 => s[MIE] = (s[MIE] & !s[MIDELEG]) | (v & s[MIDELEG]), 0x105 => s[STVEC] = v & !2, 0x106 => s[SCOUNTEREN] = v,
             0x10a => s[EXTRA] = s[EXTRA] & !2 | (v & 1) << 1, 0x30a => s[EXTRA] = s[EXTRA] & !1 | v & 1,
-            0x140 => s[SSCRATCH] = v, 0x141 => s[SEPC] = v & !3, 0x142 => s[SCAUSE] = v, 0x143 => s[STVAL] = v,
+            0x140 => s[SSCRATCH] = v, 0x141 => s[SEPC] = v & if s[FLAGS] & F_RVC != 0 { !1 } else { !3 }, 0x142 => s[SCAUSE] = v, 0x143 => s[STVAL] = v,
             0x144 => s[MIP] = (s[MIP] & !(s[MIDELEG] & 2)) | (v & s[MIDELEG] & 2),
             0x180 => { let v = v & 0x803f_ffff; if v != s[SATP] { s[SATP] = v; self.flush(); self.rectx() } }
             0x300 => { let mut w = MSTATUS_W; if v >> 11 & 3 == 2 { w &= !MPP; } s[MSTATUS] = (s[MSTATUS] & !w) | (v & w); self.rectx() }
             0x302 => s[MEDELEG] = v & 0xb3ff, 0x303 => s[MIDELEG] = v & 0x222, 0x304 => s[MIE] = v & 0xaaa, 0x305 => s[MTVEC] = v & !2, 0x306 => s[MCOUNTEREN] = v,
-            0x340 => s[MSCRATCH] = v, 0x341 => s[MEPC] = v & !3, 0x342 => s[MCAUSE] = v, 0x343 => s[MTVAL] = v,
+            0x340 => s[MSCRATCH] = v, 0x341 => s[MEPC] = v & if s[FLAGS] & F_RVC != 0 { !1 } else { !3 }, 0x342 => s[MCAUSE] = v, 0x343 => s[MTVAL] = v,
             0x344 => { let m = if s[FLAGS] & F_SBI != 0 { 2 } else { 0x22 }; s[MIP] = (s[MIP] & !m) | (v & m); s[EXTRA] = s[EXTRA] & !0x200 | v & 0x200; self.update_irq() }
             0x3a0 => s[PMPCFG0] = v, 0x3b0 => s[PMPADDR0] = v,
             0xb00 => { self.cyc = lo(self.cyc); self.j.clock = true } 0xb80 => { self.cyc = hi(self.cyc); self.j.clock = true }
@@ -487,14 +526,30 @@ impl<const W: bool> Machine<W> {
     pub fn exec(&mut self) -> bool {
         let pc = self.s[PC];
         self.exc = NOEXC;
-        let inst = match self.xlate(pc, FETCH) {
+        let mut inst = match self.xlate(pc, FETCH) {
             Ok(o) => { self.touch(o, false); self.rw(o) }
             Err(_) => { self.raise(1, pc); self.trap(self.exc, self.tval); self.cyc = self.cyc.wrapping_add(1); return true; }
         };
+        let (mut size, mut unaligned) = (4, 3);     // unaligned: address bits that must be 0 in a jump target
+        if self.s[FLAGS] & F_RVC != 0 {
+            unaligned = 1;
+            if pc & 2 != 0 { inst >>= 16; }
+            if inst & 3 != 3 {
+                size = 2;
+                let h = inst & 0xffff;
+                inst = expand(h);
+                if inst == 0 { self.raise(2, h); }
+            } else if pc & 2 != 0 {                 // the other half: maybe on the next page
+                match self.xlate(pc.wrapping_add(2), FETCH) {
+                    Ok(o) => { self.touch(o, false); inst |= self.rw(o) << 16; }
+                    Err(_) => { self.raise(1, pc.wrapping_add(2)); self.trap(self.exc, self.tval); self.cyc = self.cyc.wrapping_add(1); return true; }
+                }
+            }
+        }
         if W { self.inst = Some(inst); }
         let rd = (inst >> 7 & 31) as usize; let f3 = inst >> 12 & 7; let rs1 = (inst >> 15 & 31) as usize; let rs2 = (inst >> 20 & 31) as usize;
         let (a, b) = (self.s[rs1], self.s[rs2]);
-        let mut npc = pc.wrapping_add(4);
+        let mut npc = pc.wrapping_add(size);
         let mut v = 0u32; let mut wr = true; let mut insw = false;
         match inst & 0x7f {
             0x37 => v = inst & 0xffff_f000,
@@ -502,11 +557,11 @@ impl<const W: bool> Machine<W> {
             0x6f => {
                 let imm = ((inst as i32 >> 11) as u32 & 0xfff0_0000) | (inst & 0xff000) | (inst >> 9 & 0x800) | (inst >> 20 & 0x7fe);
                 let t = pc.wrapping_add(imm);
-                if t & 3 != 0 { self.raise(0, t) } else { v = npc; npc = t; }
+                if t & unaligned != 0 { self.raise(0, t) } else { v = npc; npc = t; }
             }
             0x67 => if f3 != 0 { self.raise(2, inst) } else {
                 let t = a.wrapping_add((inst as i32 >> 20) as u32) & !1;
-                if t & 3 != 0 { self.raise(0, t) } else { v = npc; npc = t; }
+                if t & unaligned != 0 { self.raise(0, t) } else { v = npc; npc = t; }
             },
             0x63 => {
                 wr = false;
@@ -514,7 +569,7 @@ impl<const W: bool> Machine<W> {
                 if take {
                     let imm = ((inst as i32 >> 19) as u32 & 0xffff_f000) | (inst << 4 & 0x800) | (inst >> 20 & 0x7e0) | (inst >> 7 & 0x1e);
                     let t = pc.wrapping_add(imm);
-                    if t & 3 != 0 { self.raise(0, t) } else { npc = t; }
+                    if t & unaligned != 0 { self.raise(0, t) } else { npc = t; }
                 }
             }
             0x03 => {

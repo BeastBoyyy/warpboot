@@ -1,7 +1,8 @@
-// Reference interpreter: RV32IMA + Zicsr + Zifencei, M/S/U, Sv32 (A/D bits faulted, Svade style),
+// Reference interpreter: RV32IMA (with F_RVC: IMAC) + Zicsr + Zifencei, M/S/U, Sv32 (A/D bits faulted, Svade style),
 // CLINT, PLIC-lite, 8250 UART, optional built-in SBI. It operates on the same flat state / IO layout as the
 // WGSL core (ref/layout.ts) and is the oracle for differential testing, so clarity beats cleverness here.
-import { S, IO, MAP, F_SBI, TX_BYTES, RX_BYTES, IO_WORDS, MISA, UART_IRQ } from './layout.ts';
+import { expand } from './compressed.ts';
+import { S, IO, MAP, F_SBI, F_RVC, TX_BYTES, RX_BYTES, IO_WORDS, MISA, UART_IRQ } from './layout.ts';
 
 const MS_SIE = 1 << 1, MS_MIE = 1 << 3, MS_SPIE = 1 << 5, MS_MPIE = 1 << 7, MS_SPP = 1 << 8;
 const MS_MPRV = 1 << 17, MS_SUM = 1 << 18, MS_MXR = 1 << 19, MS_TVM = 1 << 20, MS_TW = 1 << 21, MS_TSR = 1 << 22;
@@ -21,6 +22,8 @@ export class Machine {
   io: Uint32Array;
   private exc = -1;      // exception raised by the current instruction (-1 none)
   private tval = 0;
+  /** Address bits that must be 0 in a jump target. */
+  private get unaligned() { return this.s[S.FLAGS] & F_RVC ? 1 : 3; }
   private stall = false; // TX ring full: the instruction is retried later, no state change
 
   constructor(ramBytes: number, flags = 0) {
@@ -378,7 +381,7 @@ export class Machine {
       case 0x144: return s[S.MIP] & s[S.MIDELEG];
       case 0x180: if (s[S.PRIV] === 1 && (s[S.MSTATUS] & MS_TVM)) break; return s[S.SATP];
       case 0x300: return s[S.MSTATUS];
-      case 0x301: return MISA;
+      case 0x301: return s[S.FLAGS] & F_RVC ? MISA | 4 : MISA;
       case 0x302: return s[S.MEDELEG];
       case 0x303: return s[S.MIDELEG];
       case 0x304: return s[S.MIE];
@@ -422,7 +425,7 @@ export class Machine {
       case 0x106: s[S.SCOUNTEREN] = v; break;
       case 0x10a: s[S.EXTRA] = (s[S.EXTRA] & ~2) | (v & 1) << 1; break;
       case 0x140: s[S.SSCRATCH] = v; break;
-      case 0x141: s[S.SEPC] = v & ~3; break;
+      case 0x141: s[S.SEPC] = v & ~this.unaligned; break;
       case 0x142: s[S.SCAUSE] = v; break;
       case 0x143: s[S.STVAL] = v; break;
       case 0x144: s[S.MIP] = (s[S.MIP] & ~(s[S.MIDELEG] & 2)) | (v & s[S.MIDELEG] & 2); break;
@@ -440,7 +443,7 @@ export class Machine {
       case 0x306: s[S.MCOUNTEREN] = v; break;
       case 0x30a: s[S.EXTRA] = (s[S.EXTRA] & ~1) | (v & 1); break;
       case 0x340: s[S.MSCRATCH] = v; break;
-      case 0x341: s[S.MEPC] = v & ~3; break;
+      case 0x341: s[S.MEPC] = v & ~this.unaligned; break;
       case 0x342: s[S.MCAUSE] = v; break;
       case 0x343: s[S.MTVAL] = v; break;
       case 0x344: {
@@ -474,11 +477,24 @@ export class Machine {
       if (off < s[S.RAM_SIZE]) inst = this.ram[off >>> 2];
       else this.raise(1, pc);
     }
+    let size = 4;
+    if (this.exc < 0 && s[S.FLAGS] & F_RVC) {
+      if (pc & 2) inst >>>= 16;
+      if ((inst & 3) !== 3) {
+        size = 2;
+        const h = inst & 0xffff;
+        inst = expand(h);
+        if (inst === 0) this.raise(2, h);
+      } else if (pc & 2) {  // the other half: maybe on the next page
+        const ipa = this.translate((pc + 2) >>> 0, FETCH), off = (ipa - MAP.RAM) >>> 0;
+        if (this.exc < 0) { if (off < s[S.RAM_SIZE]) inst = (inst | this.ram[off >>> 2] << 16) >>> 0; else this.raise(1, (pc + 2) >>> 0); }
+      }
+    }
     if (this.exc >= 0) { this.trap(this.exc, this.tval); this.tick(); return true; }
 
     const op = inst & 0x7f, rd = (inst >>> 7) & 31, f3 = (inst >>> 12) & 7, rs1 = (inst >>> 15) & 31, rs2 = (inst >>> 20) & 31;
     const a = s[rs1], b = s[rs2];
-    let npc = (pc + 4) >>> 0;
+    let npc = (pc + size) >>> 0;
     let v = 0, wr = true, instretWritten = false;
 
     switch (op) {
@@ -487,14 +503,14 @@ export class Machine {
       case 0x6f: { // JAL
         const imm = ((inst >> 11) & 0xfff00000) | (inst & 0xff000) | ((inst >>> 9) & 0x800) | ((inst >>> 20) & 0x7fe);
         const t = (pc + imm) >>> 0;
-        if (t & 3) { this.raise(0, t); break; }
+        if (t & this.unaligned) { this.raise(0, t); break; }
         v = npc; npc = t;
         break;
       }
       case 0x67: { // JALR
         if (f3 !== 0) { this.raise(2, inst); break; }
         const t = ((a + (inst >> 20)) & ~1) >>> 0;
-        if (t & 3) { this.raise(0, t); break; }
+        if (t & this.unaligned) { this.raise(0, t); break; }
         v = npc; npc = t;
         break;
       }
@@ -513,7 +529,7 @@ export class Machine {
         if (take) {
           const imm = ((inst >> 19) & 0xfffff000) | ((inst << 4) & 0x800) | ((inst >>> 20) & 0x7e0) | ((inst >>> 7) & 0x1e);
           const t = (pc + imm) >>> 0;
-          if (t & 3) this.raise(0, t); else npc = t;
+          if (t & this.unaligned) this.raise(0, t); else npc = t;
         }
         break;
       }
