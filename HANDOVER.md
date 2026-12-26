@@ -2,6 +2,8 @@
 
 **Status: v1.1.0 done** (2026-12-22): the emulator of v1.0.0 plus the fault-injection study, its paper and the fault lab page.
 
+**Unfinished work, and the next commands to run: [docs/whats-left.md](docs/whats-left.md).**
+
 ## What v1.1.0 added
 
 | Item | Where | Evidence |

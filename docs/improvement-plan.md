@@ -3,6 +3,8 @@
 2026-12-23. Speeds were measured on the RTX 4050 laptop (i5-13450HX, 16 threads), one run each. The translator behind them is a
 throwaway prototype in `build/translate-study/` (not committed).
 
+State of the work: [whats-left.md](whats-left.md).
+
 ## Summary
 
 1. **Both engines interpret, and that is the root of most other problems.** They decode every instruction again each time it runs.

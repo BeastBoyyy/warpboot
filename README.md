@@ -4,12 +4,14 @@
   <a href="https://github.com/BeastBoyyy/warpboot/actions/workflows/ci.yml"><img src="https://github.com/BeastBoyyy/warpboot/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8a2be2" alt="WebGPU / WGSL">
-  <img src="https://img.shields.io/badge/RISC--V-RV32IMA%20%2B%20Sv32-orange" alt="RV32IMA + Sv32">
+  <img src="https://img.shields.io/badge/RISC--V-RV32IMAC%20%2B%20Sv32-orange" alt="RV32IMAC + Sv32">
 </p>
 
 **WarpBoot is a RISC-V computer emulated entirely in WebGPU compute shaders: it boots a real Linux kernel to
 an interactive shell in a browser tab, runs thousands of independent machines on one GPU, and uses them to find out what a flipped bit
 does to a whole computer.**
+
+<p align="center"><b><a href="https://beastboyyy.github.io/warpboot/">Try it in your browser</a></b> (needs WebGPU; <a href="https://beastboyyy.github.io/warpboot/faults.html">fault lab</a>, <a href="https://beastboyyy.github.io/warpboot/swarm.html">agent swarm</a>)</p>
 
 <p align="center"><img src="docs/media/hero.gif" alt="Linux booting to a shell on the GPU in a browser tab, then 1,024 Linux machines answering hello" width="880"></p>
 <p align="center"><sub>Real time, not sped up: one machine boots Linux 6.12 to a shell on the GPU (Edge/Chromium, RTX 4050 Laptop),
@@ -18,7 +20,7 @@ then 1,024 machines cloned from a booted snapshot all get <code>hello</code> typ
 A GPU is the wrong shape for an emulator. An interpreter is one long chain of dependent, branchy steps; a GPU
 wants thousands of identical, independent threads and punishes divergence, has no 64-bit integers in WGSL, no
 recursion, no interrupts and no way to call back to the host in the middle of a dispatch. WarpBoot accepts
-that: one GPU thread is one whole machine (RV32IMA, M/S/U modes, Sv32 virtual memory, CLINT timer, PLIC,
+that: one GPU thread is one whole machine (RV32IMA, optionally C, M/S/U modes, Sv32 virtual memory, CLINT timer, PLIC,
 8250 UART, and the SBI firmware interface built into the machine), the host only moves console bytes, and
 the throughput comes from running many machines side by side, sharing one RAM image copy-on-write. Every
 instruction the GPU runs can be checked against a TypeScript reference interpreter in lockstep; the harness
@@ -56,7 +58,7 @@ Other pages (all but the second and the last are linked in the header):
 - `harness.html?plant=mulhu`: the differential harness catching a planted bug.
 - `?elf=./hello.elf&ram=1`: bare metal, no kernel needed.
 
-A hosted copy (GitHub Pages) is prepared in `.github/workflows/pages.yml` but not switched on.
+Hosted copy: <https://beastboyyy.github.io/warpboot/> (GitHub Pages, `.github/workflows/pages.yml`).
 
 Tests: `npx playwright install chromium`, then `npm test` (GPU tests open headless Chromium on the real GPU).
 Building the guest from source (Buildroot + Linux, ~1 h on a GitHub runner): `kernel/build.sh` (Linux host) or
@@ -66,6 +68,10 @@ the `kernel` workflow. See [HANDOVER.md](HANDOVER.md) for every command.
 
 What does a computer do when one bit flips in a register or in memory? The way to find out is to run it thousands of times with a
 different flip each time. WarpBoot does that with whole Linux computers, split between the CPU and the GPU.
+
+> **These speedups are out of date.** They compare the GPU with our old CPU interpreter. The CPU engine now translates guest code and is 3.4x to 6.9x
+> faster on these programs; against it, adding the GPU makes register campaigns slightly *slower* (0.89x to 0.96x). The campaigns are being
+> run again: [what is left to do](docs/whats-left.md). The outcomes and the split into latent and strayed machines do not depend on the CPU engine.
 
 **The finding.** A faulty machine is in one of two states. *Latent*: some data is wrong, but it still executes the same
 instructions as the fault-free machine. *Strayed*: it is on another path. Latent machines can run together on a GPU by the thousand;
@@ -99,7 +105,7 @@ keep a GPU in step (17-28% of full speed, we expected 50%), and flips during ker
 ## Use a machine from a program
 
 A script, or an agent, can run commands in the Linux guest, save the whole machine, and continue from the saved state as often as
-it likes. This runs on the native CPU interpreter, not on the GPU (`cargo build --release` in `native/`, then Node):
+it likes. This runs on the native CPU engine, which translates guest code to x86-64, not on the GPU (`cargo build --release` in `native/`, then Node):
 
 ```ts
 import { Session } from './native/session.ts';
@@ -119,6 +125,11 @@ The same commands from the same snapshot give the same output, the same step cou
 (`tests/session.test.ts`), so a different result comes from a different command. A sleeping guest skips
 ahead, so `sleep 600` does not take ten minutes. A fork copies only the pages that differ. The guest has BusyBox and no network. A command is root in its machine and could fake its own exit code, so check a result with
 `check`, which runs a command in a new shell that earlier commands cannot have changed.
+
+**Python and git in the guest.** `node scripts/fetch-alpine.mjs` puts together an Alpine Linux system with Python 3.14, SQLite and git, and
+`Session.boot({ alpine: true })` (in Python `Session(alpine=True)`) starts it: about 1.3 s to the prompt. The packages come from
+[an unofficial port of Alpine to 32-bit RISC-V](https://github.com/naelolaiz/alpine-riscv32), one person's project without a licence; the script
+downloads them to your computer, and nothing of it is in this repository or its releases. There is still no network.
 
 ### An environment for agents (Python)
 
@@ -307,9 +318,9 @@ Read these before the numbers.
   copy-on-write pool lives in one storage binding (about 2 GiB on this adapter). 400 machines booting at once
   all run out of pool and halt (with a distinct code; nothing is corrupted). The 1,024- and 4,096-machine
   Linux runs are *clones of one booted snapshot* (448 KiB of private pages each after running `hello`).
-- **Small machine.** RV32IMA only: no compressed (C) or floating-point (F/D) instructions, one hart per
-  machine (no SMP), 64 MiB RAM, console only (no disk, no network). PMP registers are stored but not enforced,
-  performance counters other than cycle/time/instret read as zero, A/D bits fault instead of being set by
+- **Small machine.** RV32IMA, with 16-bit instructions (C) as an option: no floating point (F/D), one hart per
+  machine (no SMP), 64 MiB RAM (256 MiB with Alpine), console only (no disk, no network). PMP registers are stored but not enforced,
+  mcycle and mtime are one counter, performance counters other than cycle/time/instret read as zero, A/D bits fault instead of being set by
   hardware (Svade), no ASIDs.
 - **Guest time is not wall time.** The clock counts steps at a nominal 10 MHz, which makes runs deterministic,
   but the guest's "seconds" pass at the emulator's speed.
@@ -317,15 +328,16 @@ Read these before the numbers.
   (Chrome, Firefox and Safari were not available on the test PC; Linux and macOS hosts are untested). The
   CI runs the GPU tests on SwiftShader (software Vulkan) only. Playwright's bundled headless Chromium finds no
   WebGPU adapter unless started with `--enable-unsafe-webgpu --use-angle=d3d11`.
-- **The reference is ours too.** The differential harness proves the GPU and the TypeScript reference agree;
-  a misreading of the RISC-V spec shared by both would not show up. ISA conformance rests on the 83 riscv-tests
-  (rv32ui/um/ua/mi/si) passing on both; the riscv-arch-test suite was not run.
+- **The reference is ours too.** The differential harness proves that our engines agree; a misreading of the RISC-V
+  spec shared by all would not show up there. Against that stand the official tests: RISC-V International's architectural tests (ACT 4,
+  expected results from the Sail model) pass on all four engines, 501 of 501 (235 for RV32IMA, 266 with C; `node scripts/fetch-act4.mjs`,
+  `tests/act4.test.ts`), and the 83 riscv-tests on the reference and the GPU. Tests for what the machine does not have (PMP and others) are not in that number.
 - **Snapshots are tied to the core.** A snapshot records raw state words; it restores only into a build with
   the same state layout.
 - **Guest build host.** The kernel and userland were built only on GitHub Actions (ubuntu-24.04, ~1 h).
 - **Fault injection: modest speedups, one laptop.** The GPU helps only with latent faults; programs whose faults mostly
-  stray gain little, and a GPU alone is slower than the CPU. The baseline is our own interpreter on 16 threads;
-  a binary translator would be faster. Programs are small (up to 21 M steps), faults are single bit flips in registers, the program
+  stray gain little, and a GPU alone is slower than the CPU. The published speedups are against our own interpreter on 16 threads;
+  against our newer translating engine they disappear for register flips ([state](docs/whats-left.md)). Programs are small (up to 21 M steps), faults are single bit flips in registers, the program
   counter and RAM, and caches and pipelines are not modelled. A machine that sleeps through two intervals counts
   as hung, which can be wrong for a program that would have woken up later (1 of 8,192 in a check on `sha256`).
 - **Two GPU cores.** The campaign core is 1.7-1.9x faster for machines at different points of one program, and slower for everything
@@ -336,12 +348,12 @@ Read these before the numbers.
 
 - Split the copy-on-write pool across several storage bindings, so more than ~320 machines can boot Linux
   from scratch on a 6 GB GPU (and all 1,024 on larger ones).
-- RV32C, so stock distributions' userlands run; then F/D.
+- F/D. (Large distributions have no 32-bit RISC-V port, so C alone does not bring them.)
 - virtio console/block over host rings; a shared file between host and guest.
 - Several harts per machine, one per lane of a workgroup (SMP Linux).
-- Run the riscv-arch-test suite; measure on AMD, Intel and Apple GPUs and in Firefox and Safari as their
+- Measure on AMD, Intel and Apple GPUs and in Firefox and Safari as their
   WebGPU support lands.
-- Fault injection: other GPUs and desktop CPUs, longer programs, multi-bit upsets, and a binary translator as the CPU half.
+- Fault injection: other GPUs and desktop CPUs, longer programs, multi-bit upsets, and a comparison with gem5.
 
 ## Prior work and credits
 
