@@ -44,19 +44,20 @@ for (const kind of ['reg', 'mem']) {
 }
 
 // ---- speed
-interface Speed { name: string; kind: string; cpu: number; hyb: number; x: number; lo: number; hi: number; share: number; back: number; bad: number; runs: number }
+interface Speed { name: string; kind: string; old: number; gpu?: number; cpu: number; hyb: number; x: number; lo: number; hi: number; share: number; back: number; bad: number; runs: number }
 const speed: Speed[] = [];
 for (const kind of ['reg', 'mem']) for (const name of names) {
-  const r = runs.filter((x) => x.kind === kind && x.workload === name), c = r.filter((x) => x.engine === 'cpu'), g = r.filter((x) => x.engine === 'cpu+gpu');
+  const r = runs.filter((x) => x.kind === kind && x.workload === name), c = r.filter((x) => x.engine === 'cpu'), g = r.filter((x) => x.engine === 'cpu+gpu'), old = r.filter((x) => x.engine === 'interpreter'), alone = r.find((x) => x.engine === 'gpu');
   if (!g.length) continue;
   // Repeats of the same work must take the same time; if not, something else had the computer and the runs do not count.
-  for (const e of [c, g]) { const s = e.map((x) => +x.seconds), spread = Math.max(...s) / Math.min(...s); if (spread > 1.1) throw new Error(`${name} ${kind} ${e[0].engine}: times ${s.join(', ')} s differ too much; run it again`); }
+  for (const e of [c, g, old]) { const s = e.map((x) => +x.seconds), spread = Math.max(...s) / Math.min(...s); if (spread > 1.1) throw new Error(`${name} ${kind} ${e[0].engine}: times ${s.join(', ')} s differ too much; run it again`); }
   const ratio = c.map((x, i) => +x.seconds / +g[i].seconds), steps = +c[0].steps_cpu;
-  speed.push({ name, kind, cpu: median(c.map((x) => +x.seconds)), hyb: median(g.map((x) => +x.seconds)), x: median(ratio), lo: Math.min(...ratio), hi: Math.max(...ratio), share: +g[0].steps_gpu / steps, back: (+g[0].steps_cpu + +g[0].steps_gpu) / steps - 1, bad: g.reduce((a, x) => a + +x.mismatches, 0), runs: g.length });
+  speed.push({ name, kind, old: median(old.map((x) => +x.seconds)), gpu: alone && +alone.seconds, cpu: median(c.map((x) => +x.seconds)), hyb: median(g.map((x) => +x.seconds)), x: median(ratio), lo: Math.min(...ratio), hi: Math.max(...ratio), share: +g[0].steps_gpu / steps, back: (+g[0].steps_cpu + +g[0].steps_gpu) / steps - 1, bad: r.reduce((a, x) => a + +x.mismatches, 0), runs: g.length });
 }
-md += `\n### Campaign time: 16 CPU threads against the same 16 threads + GPU (median of ${speed[0].runs} runs)\n\n| Faults | Workload | CPU s | CPU + GPU s | Speedup (min–max) | Steps carried by the GPU | Steps simulated twice | Mismatches |\n|---|---|---|---|---|---|---|---|\n`;
-for (const s of speed) md += `| ${s.kind} | ${s.name} | ${s.cpu.toFixed(1)} | ${s.hyb.toFixed(1)} | ${s.x.toFixed(2)} (${s.lo.toFixed(2)}–${s.hi.toFixed(2)}) | ${pc(s.share, 0)}% | ${pc(s.back, 0)}% | ${s.bad} |\n`;
-for (const kind of ['reg', 'mem']) { const v = speed.filter((s) => s.kind === kind); if (v.length) md += `| **${kind}, all** | sum | ${v.reduce((a, s) => a + s.cpu, 0).toFixed(1)} | ${v.reduce((a, s) => a + s.hyb, 0).toFixed(1)} | ${(v.reduce((a, s) => a + s.cpu, 0) / v.reduce((a, s) => a + s.hyb, 0)).toFixed(2)} | | | ${v.reduce((a, s) => a + s.bad, 0)} |\n`; }
+const sumOf = (v: Speed[], f: (s: Speed) => number) => v.reduce((a, s) => a + f(s), 0);
+md += `\n### Campaign time, seconds (median of ${speed[0].runs} runs)\n\nCPU: 16 threads, translated code. "Interpreter": the same threads without translation, which was the CPU side of version 1.1 (its timings: campaigns-v1.1.tsv). "GPU alone": every fault on the GPU, one run, register faults only. Mismatches: outcomes that differ from the CPU's, over all runs of all engines.\n\n| Faults | Workload | Interpreter | CPU | CPU + GPU | GPU alone | Translation gains | GPU gains (min–max) | Steps carried by the GPU | Steps simulated twice | Mismatches |\n|---|---|---|---|---|---|---|---|---|---|---|\n`;
+for (const s of speed) md += `| ${s.kind} | ${s.name} | ${s.old.toFixed(1)} | ${s.cpu.toFixed(1)} | ${s.hyb.toFixed(1)} | ${s.gpu?.toFixed(1) ?? ''} | ${(s.old / s.cpu).toFixed(2)} | ${s.x.toFixed(2)} (${s.lo.toFixed(2)}–${s.hi.toFixed(2)}) | ${pc(s.share, 0)}% | ${pc(s.back, 0)}% | ${s.bad} |\n`;
+for (const kind of ['reg', 'mem']) { const v = speed.filter((s) => s.kind === kind), o = sumOf(v, (s) => s.old), c = sumOf(v, (s) => s.cpu), h = sumOf(v, (s) => s.hyb); if (v.length) md += `| **${kind}, all** | sum | ${o.toFixed(1)} | ${c.toFixed(1)} | ${h.toFixed(1)} | ${v.every((s) => s.gpu) ? sumOf(v, (s) => s.gpu!).toFixed(1) : ''} | ${(o / c).toFixed(2)} | ${(c / h).toFixed(2)} | | | ${sumOf(v, (s) => s.bad)} |\n`; }
 
 // ---- where the fault hits: user code or kernel; which register
 const fatal = (c: string) => c === 'crash' || c === 'kernel' || c === 'hang';
@@ -115,7 +116,7 @@ const page = (w: number, h: number, body: string) => `<svg xmlns="http://www.w3.
   writeFileSync('docs/media/fault-outcomes.svg', page(W, H, b));
 }
 { // Speedup against the share of steps the GPU can carry
-  const W = 620, H = 380, L = 56, R = 24, T = 40, B = 48, X = (v: number) => L + v * (W - L - R), ymax = Math.ceil(Math.max(...speed.map((s) => s.x), 3)), Y = (v: number) => H - B - v / ymax * (H - B - T);
+  const W = 620, H = 380, L = 56, R = 24, T = 40, B = 48, X = (v: number) => L + v * (W - L - R), ymax = Math.ceil(Math.max(...speed.map((s) => s.x), 2)), Y = (v: number) => H - B - v / ymax * (H - B - T);
   let b = '';
   for (let v = 0; v <= ymax; v++) b += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${GRID}"/>` + text(L - 8, Y(v) + 4, `${v}x`, `text-anchor="end" style="fill:${INK2}"`);
   for (const v of [0, 0.25, 0.5, 0.75, 1]) b += text(X(v), H - B + 18, `${100 * v}%`, `text-anchor="middle" style="fill:${INK2}"`);
@@ -161,6 +162,8 @@ mkdirSync('paper/gen', { recursive: true });
   const m: Record<string, string> = {
     RegMin: x(Math.min(...by('reg').map((s) => s.x))), RegMax: x(Math.max(...by('reg').map((s) => s.x))), RegAll: x(all('reg')),
     MemMin: x(Math.min(...by('mem').map((s) => s.x))), MemMax: x(Math.max(...by('mem').map((s) => s.x))), MemAll: x(all('mem')),
+    JitRegAll: x(sumOf(by('reg'), (s) => s.old) / sumOf(by('reg'), (s) => s.cpu)), JitMemAll: x(sumOf(by('mem'), (s) => s.old) / sumOf(by('mem'), (s) => s.cpu)), JitMin: x(Math.min(...speed.map((s) => s.old / s.cpu))), JitMax: x(Math.max(...speed.map((s) => s.old / s.cpu))),
+    GpuAloneMin: x(Math.min(...speed.filter((s) => s.gpu).map((s) => s.gpu! / s.cpu))), GpuAloneMax: x(Math.max(...speed.filter((s) => s.gpu).map((s) => s.gpu! / s.cpu))),
     TotalChecked: num(hyb.reduce((a, r) => a + +r.simulated, 0)), DistinctFaults: num(speed.reduce((a, s) => a + +runs.find((r) => r.kind === s.kind && r.workload === s.name)!.simulated, 0)), TotalBad: num(hyb.reduce((a, r) => a + +r.mismatches, 0)), Runs: String(speed[0].runs),
     cpuMips: num(Math.round(median(cpu.map((r) => +r.steps_cpu / +r.seconds / 1e6)))), goldenMin: Math.min(...golden).toFixed(1), goldenMax: Math.max(...golden).toFixed(1),
     RegSamples: num(+runs.find((r) => r.kind === 'reg')!.samples), MemSamples: num(+runs.find((r) => r.kind === 'mem')!.samples),
@@ -168,9 +171,9 @@ mkdirSync('paper/gen', { recursive: true });
     FatalUser: ci(u).replace(/%/g, '\\%').replace(/–/g, '--'), FatalKernel: ci(k).replace(/%/g, '\\%').replace(/–/g, '--'),
   };
   writeFileSync('paper/gen/numbers.tex', '% generated by bench/fault-report.ts\n' + Object.entries(m).map(([n, v]) => `\\newcommand{\\${n}}{${v}}`).join('\n') + '\n');
-  const cell = (n: string, k: string) => { const s = by(k).find((q) => q.name === n); return s ? `${s.cpu.toFixed(1)} & ${s.hyb.toFixed(1)} & ${x(s.x)} & ${pc(s.share, 0)}` : '& & &'; };
-  const sum = (k: string) => `${by(k).reduce((a, s) => a + s.cpu, 0).toFixed(0)} & ${by(k).reduce((a, s) => a + s.hyb, 0).toFixed(0)} & ${x(all(k))} & `;
-  writeFileSync('paper/gen/speed.tex', `\\begin{table*}[t]\\centering\\small\n\\caption{Campaign time in seconds: 16 CPU threads, and the same threads with the GPU; median of ${speed[0].runs} runs. $\\lambda$: steps carried by the GPU as a share of all steps of the CPU campaign.}\\label{tab:speed}\n\\begin{tabular}{l r rrrr rrrr}\\toprule\n& golden & \\multicolumn{4}{c}{register flips} & \\multicolumn{4}{c}{memory flips}\\\\\n\\cmidrule(lr){3-6}\\cmidrule(lr){7-10}\nprogram & M steps & CPU & +GPU & speedup & $\\lambda$, \\% & CPU & +GPU & speedup & $\\lambda$, \\%\\\\\\midrule\n`
+  const cell = (n: string, k: string) => { const s = by(k).find((q) => q.name === n); return s ? `${s.old.toFixed(1)} & ${s.cpu.toFixed(1)} & ${s.hyb.toFixed(1)} & ${x(s.x)} & ${pc(s.share, 0)}` : '& & & &'; };
+  const sum = (k: string) => `${sumOf(by(k), (s) => s.old).toFixed(0)} & ${by(k).reduce((a, s) => a + s.cpu, 0).toFixed(0)} & ${by(k).reduce((a, s) => a + s.hyb, 0).toFixed(0)} & ${x(all(k))} & `;
+  writeFileSync('paper/gen/speed.tex', `\\begin{table*}[t]\\centering\\small\n\\caption{Campaign time in seconds: 16 CPU threads with the interpreter (Int.) and with translated code (CPU), and the latter with the GPU; median of ${speed[0].runs} runs. $\\lambda$: steps carried by the GPU as a share of all steps of the CPU campaign.}\\label{tab:speed}\n\\begin{tabular}{l r rrrrr rrrrr}\\toprule\n& golden & \\multicolumn{5}{c}{register flips} & \\multicolumn{5}{c}{memory flips}\\\\\n\\cmidrule(lr){3-7}\\cmidrule(lr){8-12}\nprogram & M steps & Int. & CPU & +GPU & speedup & $\\lambda$, \\% & Int. & CPU & +GPU & speedup & $\\lambda$, \\%\\\\\\midrule\n`
     + names.map((n, i) => `${n} & ${golden[i].toFixed(1)} & ${cell(n, 'reg')} & ${cell(n, 'mem')}\\\\`).join('\n') + `\n\\midrule all & & ${sum('reg')} & ${sum('mem')}\\\\\\bottomrule\n\\end{tabular}\n\\end{table*}\n`);
   const browser = await chromium.launch(), page = await browser.newPage();
   for (const f of ['fault-outcomes', 'fault-speedup', 'fault-coherence']) {

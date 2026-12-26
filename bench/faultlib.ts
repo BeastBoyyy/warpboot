@@ -44,10 +44,10 @@ function readOutcomes(file: string, withId = false): NativeOutcome[] {
   }
   return outcomes;
 }
-export function nativeCampaign(name: string, faults: Fault[], limit: number, threads = 16, early = true): { outcomes: NativeOutcome[]; line: string; seconds: number; steps: number } {
+export function nativeCampaign(name: string, faults: Fault[], limit: number, threads = 16, early = true, interpret = false): { outcomes: NativeOutcome[]; line: string; seconds: number; steps: number } {
   const f = `build/native/${name}.${threads}.faults`, out = `build/native/${name}.${threads}.out`;
   writeFileSync(f, new Uint8Array(new Uint32Array(faults.flat()).buffer));
-  const line = execFileSync(NATIVE, ['campaign', `build/native/${name}.gold`, f, out, String(limit), String(threads), ...(early ? [] : ['noearly'])], { encoding: 'utf8' }).trim();
+  const line = execFileSync(NATIVE, ['campaign', `build/native/${name}.gold`, f, out, String(limit), String(threads), ...(early ? [] : ['noearly']), ...(interpret ? ['interpret'] : [])], { encoding: 'utf8' }).trim();
   return { outcomes: readOutcomes(out), line, seconds: Number(/seconds=([\d.]+)/.exec(line)![1]), steps: Number(/steps=(\d+)/.exec(line)![1]) };
 }
 
