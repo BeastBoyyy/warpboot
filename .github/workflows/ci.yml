@@ -15,6 +15,21 @@ jobs:
       - run: node --test tests/m1-*.test.ts tests/ref-*.test.ts
       - run: cargo build --release --locked --manifest-path native/Cargo.toml
       - run: node --test tests/native.test.ts
+  guest:
+    # Everything that runs Linux on the CPU: the reference, the native engine, sessions and the Python client.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: npm ci
+      - run: npm run fetch-guest
+      - run: cargo build --release --locked --manifest-path native/Cargo.toml
+      - run: node --test tests/native.test.ts tests/session.test.ts
+      - run: python -m unittest discover -v python
+      - run: npm run build
   gpu-software:
     # The GPU core on Chromium's software WebGPU (SwiftShader): riscv-tests and a small differential run.
     runs-on: ubuntu-24.04

@@ -1,8 +1,10 @@
-# Hosted demo on GitHub Pages. Manual only: run it once the repository is public (Pages on a private repo
-# needs a paid plan). It builds the web app and puts the guest files from the latest release next to it.
+# The live demo, https://beastboyyy.github.io/warpboot/: the web app with the guest files from the latest release next to it.
 name: pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['web/**', 'gpu/**', 'ref/**', 'package-lock.json', 'vite.config.ts', '.github/workflows/pages.yml']
 permissions:
   contents: read
   pages: write
