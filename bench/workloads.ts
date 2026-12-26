@@ -5,7 +5,7 @@
 // data/alice.txt (see docs/fault-study.md). Benchmarks and data are not redistributed.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { linuxMachine } from '../ref/boot.ts';
 import { machineFile } from '../ref/machinefile.ts';
 import { buildCpio, type CpioFile } from '../ref/cpio.ts';
@@ -39,14 +39,23 @@ export const WORKLOADS: Record<string, Workload> = {
   slre: embench('slre', ['libslre.c']),
 };
 
+/** All of Embench, for the comparison with gem5 (bench/gem5.ts): golden runs are called e-<program>. */
+export const EMBENCH = ['aha-mont64', 'crc32', 'depthconv', 'edn', 'huffbench', 'matmult-int', 'md5sum', 'nettle-aes', 'nettle-sha256', 'nsichneu', 'picojpeg', 'qrduino', 'sglib-combined', 'slre', 'statemate', 'tarfind', 'ud', 'wikisort', 'xgboost'];
+
+/** Builds a static RV32IMA Linux program. */
+export async function compile(c: string[], out: string): Promise<void> {
+  const emb = c[0].startsWith(EM);
+  await run('python', ['-m', 'ziglang', 'cc', '-target', 'riscv32-linux-musl', '-mcpu=generic_rv32+m+a', '-mabi=ilp32', '-O2', '-static', '-s', '-w', '-fno-sanitize=all',
+    ...(emb ? ['-DCPU_MHZ=1', '-DWARMUP_HEAT=0', '-DGLOBAL_SCALE_FACTOR=1', `-I${EM}/support`, `${EM}/support/beebsc.c`, 'guest/embench-main.c'] : []), ...c, '-lm', '-o', out]);
+}
+export const embenchSources = (name: string) => readdirSync(`${EM}/src/${name}`).filter((f) => f.endsWith('.c')).sort().map((f) => `${EM}/src/${name}/${f}`);
+
 export async function build(name: string): Promise<string> {
-  const w = WORKLOADS[name], dir = `build/native/${name}`;
+  const w = name.startsWith('e-') ? { ...embench(name.slice(2), []), c: embenchSources(name.slice(2)) } : WORKLOADS[name], dir = `build/native/${name}`;
   mkdirSync(dir, { recursive: true });
   const files = w.files?.() ?? [];
   if (w.c) {
-    const emb = w.c[0].startsWith(EM);
-    await run('python', ['-m', 'ziglang', 'cc', '-target', 'riscv32-linux-musl', '-mcpu=generic_rv32+m+a', '-mabi=ilp32', '-O2', '-static', '-s', '-w', '-fno-sanitize=all',
-      ...(emb ? ['-DCPU_MHZ=1', '-DWARMUP_HEAT=0', '-DGLOBAL_SCALE_FACTOR=1', `-I${EM}/support`, `${EM}/support/beebsc.c`, 'guest/embench-main.c'] : []), ...w.c, '-lm', '-o', `${dir}/prog`]);
+    await compile(w.c, `${dir}/prog`);
     files.push({ path: 'prog', data: readFileSync(`${dir}/prog`), mode: 0o100755 });
   }
   files.push({ path: 'run', data: `${w.cmd}\necho "exit $?"\npoweroff -f\n` });

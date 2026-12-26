@@ -1,0 +1,73 @@
+# The same programs and faults on gem5's out-of-order CPU, for comparison with the fault model here (docs/fault-study.md).
+# Manual; `node bench/gem5.ts fetch` gets the results.
+name: gem5
+on:
+  workflow_dispatch:
+    inputs:
+      programs: { description: 'JSON list of Embench programs, empty = all', default: '' }
+      flips: { description: 'Register bit flips per program', default: '400' }
+permissions:
+  contents: read
+jobs:
+  programs:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.build.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: embench/embench-iot, ref: 09c2ed8c3b7008c95d08b038de4a3f6dc103ed70, path: tools/src/embench-iot }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - id: build
+        run: |
+          pip install ziglang==0.17.1
+          node bench/gem5.ts build programs
+          sha256sum programs/*
+          LIST='${{ inputs.programs }}'
+          echo "list=${LIST:-$(ls programs | jq -Rnc '[inputs]')}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: programs, path: programs }
+  gem5:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with: { path: gem5.opt, key: "gem5-${{ hashFiles('bench/gem5/patch.py') }}" }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { repository: gem5/gem5, ref: v26.0.0.0, path: gem5 }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 bench/gem5/patch.py gem5
+          cd gem5
+          scons build/RISCV/gem5.opt -j"$(nproc)" --ignore-style --linker=mold || scons build/RISCV/gem5.opt -j"$(nproc)" --ignore-style
+          strip --strip-debug -o ../gem5.opt build/RISCV/gem5.opt
+          ls -la ../gem5.opt
+      - uses: actions/upload-artifact@v4
+        with: { name: gem5, path: gem5.opt }
+  study:
+    needs: [programs, gem5]
+    runs-on: ubuntu-24.04
+    container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.programs.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: programs, path: programs }
+      - uses: actions/download-artifact@v4
+        with: { name: gem5 }
+      - run: |
+          chmod +x gem5.opt programs/*
+          python3 bench/gem5/run.py "$PWD/gem5.opt" programs/${{ matrix.program }} bench/gem5/wires.txt ${{ inputs.flips }} ${{ matrix.program }}.tsv
+          cut -f1,3 ${{ matrix.program }}.tsv | sort | uniq -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "result-${{ matrix.program }}", path: "${{ matrix.program }}.tsv" }
