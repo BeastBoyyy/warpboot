@@ -9,6 +9,7 @@ import { S, IO, IO_WORDS, TX_BYTES } from '../ref/layout.ts';
 import type { Golden } from '../ref/golden.ts';
 import type { Outcome } from '../ref/outcome.ts';
 import { GpuMachines, compile } from './machines.ts';
+import type { Translation } from './translate.ts';
 
 export type { Golden, Outcome };
 
@@ -52,6 +53,7 @@ export interface CampaignOptions {
   early?: boolean;           // stop machines that converged with the golden run (default true)
   order?: 'sorted' | 'arrival';  // which machines share a warp (default: sorted by position)
   evict?: boolean;           // machines that left the golden control flow leave the GPU; the source gets them back (default false)
+  hot?: Translation;         // translated code (gpu/translate.ts); needs `evict`
   source?: Source;           // default: the given faults, longest runs first
   ready?: () => Promise<void>;   // called when everything is compiled and uploaded
   /** After every slice: the machines still running, the outcomes so far (sparse, by fault), the slice. */
@@ -72,7 +74,8 @@ function listSource(faults: Fault[]): Source {
 
 export async function runCampaign(device: GPUDevice, g: Golden, faults: Fault[], o: CampaignOptions): Promise<{ outcomes: Outcome[]; slices: Slice[]; seconds: number; steps: number }> {
   const np = g.pool.length / 1024, early = o.early ?? true, last = g.k - 1;
-  const m = await GpuMachines.create(device, o.capacity, g.base.length, { poolPages: o.poolPages, pmapWords: o.capacity * g.pages, campaign: { sharedPages: np } });
+  const m = await GpuMachines.create(device, o.capacity, g.base.length, { poolPages: o.poolPages, pmapWords: o.capacity * g.pages, campaign: { sharedPages: np }, hot: o.hot });
+  if (o.hot && !o.evict) throw new Error('translated code stops machines that stray: evict them');
   const Us = GPUBufferUsage;
   m.writeRam(0, g.base); m.writeRam(g.base.length, g.pool);
   const free = o.poolPages - np;

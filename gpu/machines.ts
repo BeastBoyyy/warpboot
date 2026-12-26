@@ -18,6 +18,9 @@ export async function compile(device: GPUDevice, code: string, entryPoint: strin
   return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint, constants } });
 }
 
+/** The campaign core without translated code. */
+const NOT_HOT = 'const HOT = false; const HOT_PAGES = 0u; const HOT_PATHS = 0u; const PATH = 1u; const TBL = array<u32, 1>(0u); fn hot(id: u32) {}\n';
+
 /** Two cores run the same machine. `general` is fastest for one machine and for machines in step; `campaign` for machines at
  *  different points of one program, and it can flip bits and recycle pages (gpu/campaign.ts). */
 export type Core = 'general' | 'campaign';
@@ -27,6 +30,7 @@ export interface GpuOptions {
   poolPages?: number;                // copy-on-write pool size in 4 KiB pages (0: no COW)
   pmapWords?: number;                // total page-map entries (all machines)
   campaign?: { sharedPages: number }; // fault-injection campaign: the first pool pages are shared, read-only
+  hot?: { wgsl: string; table: Uint32Array };  // translated code for the campaign core (gpu/translate.ts)
   patch?: (wgsl: string) => string;  // rewrite the core's WGSL (used to plant bugs for the harness self-test)
 }
 
@@ -67,11 +71,13 @@ export class GpuMachines {
   static async create(device: GPUDevice, count: number, baseWords: number, o: GpuOptions = {}): Promise<GpuMachines> {
     const g = new GpuMachines(device, count, baseWords, o);
     const forCampaign = (o.core ?? (o.campaign ? 'campaign' : 'general')) === 'campaign';
-    const src = wgslPrivateState() + (forCampaign ? campaign : general);
+    const src = wgslPrivateState() + (forCampaign ? campaign + (o.hot?.wgsl ?? NOT_HOT) : general);
+    const table = o.hot && device.createBuffer({ size: o.hot.table.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    if (table) device.queue.writeBuffer(table, 0, o.hot!.table as Uint32Array<ArrayBuffer>);
     g.pipeline = await compile(device, o.patch ? o.patch(src) : src, 'run', forCampaign ? { CAMPAIGN: o.campaign ? 1 : 0 } : undefined);
     g.bind = device.createBindGroup({
       layout: g.pipeline.getBindGroupLayout(0),
-      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc, ...(forCampaign ? [g.order] : [])].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [g.state, g.ram, g.io, g.params, g.pmap, g.alloc, ...(forCampaign ? [g.order] : []), ...(table ? [table] : [])].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     return g;
   }
@@ -158,6 +164,8 @@ export class GpuMachines {
 
   /** Copy-on-write pages handed out so far. */
   async allocated(): Promise<number> { return (await readBuffer(this.device, this.alloc, 4))[0]; }
+
+  destroy() { for (const b of [this.state, this.ram, this.io, this.pmap, this.alloc, this.order, this.params]) b.destroy(); }
 
   readState(): Promise<Uint32Array> { return readBuffer(this.device, this.state); }
   readIo(): Promise<Uint32Array> { return readBuffer(this.device, this.io); }

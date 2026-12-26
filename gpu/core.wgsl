@@ -166,6 +166,7 @@ fn translate(va: u32, acc: u32) -> u32 {
       break;
     }
     if (level == 0u) { raise(pf_cause(acc), va); return 0u; }
+    if ((pte & 0xd0u) != 0u) { raise(pf_cause(acc), va); return 0u; }  // D, A, U are reserved in a pointer
     ppn = pte >> 10u;
     level = 0u;
   }
@@ -270,7 +271,7 @@ fn update_irq() {
   let prio = s_PLIC_PRIO;
   let m = pending && ((s_PLIC_EN0 >> UART_IRQ) & 1u) == 1u && prio > s_PLIC_TH0;
   let sv = pending && ((s_PLIC_EN1 >> UART_IRQ) & 1u) == 1u && prio > s_PLIC_TH1;
-  s_MIP = (s_MIP & ~0xa00u) | select(0u, 0x800u, m) | select(0u, 0x200u, sv);
+  s_MIP = (s_MIP & ~0xa00u) | select(0u, 0x800u, m) | select(0u, 0x200u, sv) | (s_EXTRA & 0x200u);
 }
 
 fn mmio_read(pa: u32) -> u32 {
@@ -354,6 +355,8 @@ fn mmio_write(pa: u32, val: u32) -> bool {
     if (off == 0u) { s_MIP = (s_MIP & ~8u) | ((val & 1u) << 3u); }
     else if (off == 0x4000u) { s_MTIMECMP_LO = val; }
     else if (off == 0x4004u) { s_MTIMECMP_HI = val; }
+    else if (off == 0xbff8u) { s_CYCLE_LO = val; }
+    else if (off == 0xbffcu) { s_CYCLE_HI = val; }
     return true;
   }
   off = pa - MAP_PLIC;
@@ -425,6 +428,7 @@ fn csr_read(csr: u32) -> u32 {
     case 0x104u: { return s_MIE & s_MIDELEG; }
     case 0x105u: { return s_STVEC; }
     case 0x106u: { return s_SCOUNTEREN; }
+    case 0x10au: { return (s_EXTRA >> 1u) & 1u; }
     case 0x140u: { return s_SSCRATCH; }
     case 0x141u: { return s_SEPC; }
     case 0x142u: { return s_SCAUSE; }
@@ -438,7 +442,8 @@ fn csr_read(csr: u32) -> u32 {
     case 0x304u: { return s_MIE; }
     case 0x305u: { return s_MTVEC; }
     case 0x306u: { return s_MCOUNTEREN; }
-    case 0x310u: { return 0u; }
+    case 0x30au: { return s_EXTRA & 1u; }
+    case 0x310u, 0x31au: { return 0u; }
     case 0x340u: { return s_MSCRATCH; }
     case 0x341u: { return s_MEPC; }
     case 0x342u: { return s_MCAUSE; }
@@ -471,6 +476,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x104u: { let d = s_MIDELEG; s_MIE = (s_MIE & ~d) | (v & d); }
     case 0x105u: { s_STVEC = v & ~2u; }
     case 0x106u: { s_SCOUNTEREN = v; }
+    case 0x10au: { s_EXTRA = (s_EXTRA & ~2u) | ((v & 1u) << 1u); }
     case 0x140u: { s_SSCRATCH = v; }
     case 0x141u: { s_SEPC = v & ~3u; }
     case 0x142u: { s_SCAUSE = v; }
@@ -487,11 +493,12 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x304u: { s_MIE = v & 0xaaau; }
     case 0x305u: { s_MTVEC = v & ~2u; }
     case 0x306u: { s_MCOUNTEREN = v; }
+    case 0x30au: { s_EXTRA = (s_EXTRA & ~1u) | (v & 1u); }
     case 0x340u: { s_MSCRATCH = v; }
     case 0x341u: { s_MEPC = v & ~3u; }
     case 0x342u: { s_MCAUSE = v; }
     case 0x343u: { s_MTVAL = v; }
-    case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); }
+    case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); s_EXTRA = (s_EXTRA & ~0x200u) | (v & 0x200u); update_irq(); }
     case 0x3a0u: { s_PMPCFG0 = v; }
     case 0x3b0u: { s_PMPADDR0 = v; }
     case 0xb00u: { s_CYCLE_LO = v; }
@@ -695,8 +702,10 @@ fn exec() -> bool {
           if (exc != NONE) { tval = inst; }
           else {
             if (write) {
-              var nv = old & ~src;
-              if (kind == 1u) { nv = src; } else if (kind == 2u) { nv = old | src; }
+              // mip.SEIP reads as software | device, but only the software bit is modified
+              let base = select(old, (old & ~0x200u) | (s_EXTRA & 0x200u), csr == 0x344u);
+              var nv = base & ~src;
+              if (kind == 1u) { nv = src; } else if (kind == 2u) { nv = base | src; }
               instret_written = csr_write(csr, nv);
             }
             v = old;

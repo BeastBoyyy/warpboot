@@ -52,8 +52,9 @@ export function nativeCampaign(name: string, faults: Fault[], limit: number, thr
 }
 
 export interface GpuResult { outcomes: Outcome[]; slices: Slice[]; seconds: number; steps: number }
-/** Runs a campaign on the GPU, in the page. `shared`: faults come from window.gpuSource (hybridCampaign). */
-export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: Omit<CampaignOptions, 'poolPages' | 'source' | 'ready'> & { poolPages?: number; shared?: boolean }): Promise<GpuResult> {
+/** Runs a campaign on the GPU, in the page. `shared`: faults come from window.gpuSource (hybridCampaign). `translate`: this
+ *  many instructions of hot guest code run as WGSL (gpu/translate.ts). */
+export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: Omit<CampaignOptions, 'poolPages' | 'source' | 'ready' | 'hot'> & { poolPages?: number; shared?: boolean; translate?: number }): Promise<GpuResult> {
   return page.evaluate(async ([name, faults, o]) => {
     const { getDevice } = await import('/gpu/device.ts' as string);
     const { runCampaign, parseGolden } = await import('/gpu/campaign.ts' as string);
@@ -62,8 +63,8 @@ export async function gpuCampaign(page: Page, name: string, faults: Fault[], o: 
     for (let from = 0, last = 1; last; from += last) { last = parts[parts.push(await (await fetch(`/build/native/${name}.gold?from=${from}`)).arrayBuffer()) - 1].byteLength; }
     const g = parseGolden(new Uint32Array(await new Blob(parts).arrayBuffer()));
     const poolPages = o.poolPages ?? Math.floor((Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) - g.base.byteLength) / 4096);
-    const w = window as any;
-    try { return await runCampaign(device, g, faults, { ...o, poolPages, source: o.shared ? w.gpuSource : undefined, ready: o.shared ? w.gpuReady : undefined }); } finally { device.destroy(); }
+    const w = window as any, hot = o.translate ? (await import('/gpu/translate.ts' as string)).translate(g, o.translate) : undefined;
+    try { return await runCampaign(device, g, faults, { ...o, hot, poolPages, source: o.shared ? w.gpuSource : undefined, ready: o.shared ? w.gpuReady : undefined }); } finally { device.destroy(); }
   }, [name, faults, o] as const);
 }
 
@@ -91,7 +92,7 @@ export interface HybridResult { outcomes: Outcome[]; seconds: number; latentIds:
  * wait for the next wave, machines that stray later come back, and idle CPU threads take latent faults too: first from
  * the end of the list (short runs), then ones the GPU still has. Whoever finishes a fault first decides it.
  */
-export async function hybridCampaign(page: Page, name: string, faults: Fault[], o: { capacity: number; limit: number; threads?: number; log?: number; order?: CampaignOptions['order'] }): Promise<HybridResult> {
+export async function hybridCampaign(page: Page, name: string, faults: Fault[], o: { capacity: number; limit: number; threads?: number; log?: number; order?: CampaignOptions['order']; translate?: number }): Promise<HybridResult> {
   const threads = o.threads ?? 16, c = goldenHead(name).c, by = new Uint8Array(faults.length);  // by: 0 undecided, 1 GPU, 2 CPU
   const onGpu = new Set<number>(), onCpu = new Set<number>();
   let list: number[] = [], later: number[] = [], drop: number[] = [], latentIds = new Set<number>();
@@ -144,7 +145,7 @@ export async function hybridCampaign(page: Page, name: string, faults: Fault[], 
     drop = [];
     return r;
   });
-  const [g] = await Promise.all([gpuCampaign(page, name, [], { capacity: o.capacity, limit: o.limit, shared: true, evict: true, log: o.log, order: o.order }), allDecided]);
+  const [g] = await Promise.all([gpuCampaign(page, name, [], { capacity: o.capacity, limit: o.limit, shared: true, evict: true, log: o.log, order: o.order, translate: o.translate }), allDecided]);
   p.stdin.end();
   const cpuSteps = Number(/steps=(\d+)/.exec(await summary)![1]);
   const outcomes: Outcome[] = readOutcomes(out, true);

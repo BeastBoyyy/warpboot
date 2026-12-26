@@ -20,6 +20,7 @@ export const S = {
   FLAGS: 62,       // config, F_* bits below
   TOHOST: 63,      // physical address whose store halts the machine (riscv-tests); 0 = none
   UART_IER: 64, UART_LCR: 65, UART_MCR: 66, UART_SCR: 67, UART_DLL: 68, UART_DLM: 69, UART_FCR: 70,
+  EXTRA: 71,       // bit 0 menvcfg.FIOM, bit 1 senvcfg.FIOM (no effect: every fence is a full one), bit 9 mip.SEIP as written by software
   PLIC_PRIO: 72, PLIC_EN0: 73, PLIC_EN1: 74, PLIC_TH0: 75, PLIC_TH1: 76, PLIC_CLAIMED: 77,
   RAM_SIZE: 78,    // bytes
   RAM_BASE: 79,    // word offset of this machine's RAM inside the RAM buffer (GPU); 0 on the reference

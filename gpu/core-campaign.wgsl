@@ -25,6 +25,7 @@ const ACC_FETCH: u32 = 0u; const ACC_LOAD: u32 = 1u; const ACC_STORE: u32 = 2u;
 const NONE: u32 = 0xffffffffu;
 const HALT_SHUTDOWN: u32 = 0x5555u;
 const HALT_OOM: u32 = 0x4f4f4du;
+const HALT_STRAY: u32 = 0x5354u;     // translated code: left the golden control flow (only if the CPU is to redo such machines)
 const HALT_LOOP: u32 = 0x4c4f4f50u;  // CAMPAIGN: proven to repeat forever, see nested_trap
 
 var<private> RB: u32;     // RAM base (words)
@@ -41,6 +42,7 @@ var<private> no_dev: bool;  // set by mmio_read when no device answers (any u32 
 // remembered in a 512-bit filter; a store to one of them (or a false match), or a satp write, drops everything, so
 // every access sees what a fresh walk would (the reference has no cache; the differential harness compares).
 const TLB_FETCH: u32 = 0u; const TLB_LOAD: u32 = 4u; const TLB_STORE: u32 = 12u; const TLB_N: u32 = 16u;
+const TLB_LM: u32 = 7u; const TLB_SM: u32 = 3u;
 var<workgroup> TT: array<u32, 1024>;  // tags [entry * 64 + LID], 0 = empty
 var<workgroup> TB: array<u32, 1024>;
 var<private> PTF: array<u32, 16>;
@@ -49,6 +51,57 @@ var<private> CTXD: u32;
 
 var<private> F_TAG: u32;              // copy of the fetch entry used last: most fetches stay in its page
 var<private> F_BASE: u32;
+var<private> F_HOT: u32;              // where the page's traces are listed, 0 = nowhere
+
+// Translated code (gpu/translate.ts; HOT is false and hot() empty without it). A trace runs only if nothing can happen
+// before its last step: `fuel` is the number of steps for which that is sure. Steps done by traces are counted by it going
+// down and added to the clocks by settle(), before the interpreter's next step.
+var<private> fuel: u32;
+var<private> fuel0: u32;
+var<private> gave_up: bool;           // a trace stopped before an instruction it cannot do
+var<private> unusual: bool;           // the last step may have changed what `fuel` depends on
+var<private> N: u32;                  // steps done in this dispatch
+
+fn settle() {
+  let d = fuel0 - fuel;
+  fuel0 = fuel;
+  N += d;
+  let c = s_CYCLE_LO + d; if (c < d) { s_CYCLE_HI += 1u; } s_CYCLE_LO = c;
+  let i = s_INSTRET_LO + d; if (i < d) { s_INSTRET_HI += 1u; } s_INSTRET_LO = i;
+}
+fn refuel() {
+  fuel = 0u;
+  if (s_WFI == 0u && (s_MIP & s_MIE) == 0u) {
+    fuel = P.budget - N;
+    let at = s_STEPS + N;
+    if (s_INJ_AT >= at) { fuel = min(fuel, s_INJ_AT - at); }
+    fuel = min(fuel, PATH - at % PATH);
+    let hi = s_MTIMECMP_HI - s_CYCLE_HI - select(0u, 1u, s_MTIMECMP_LO < s_CYCLE_LO);
+    if (s_MTIMECMP_HI < s_CYCLE_HI || (s_MTIMECMP_HI == s_CYCLE_HI && s_MTIMECMP_LO <= s_CYCLE_LO)) { fuel = 0u; }
+    else if (hi == 0u) { fuel = min(fuel, s_MTIMECMP_LO - s_CYCLE_LO); }
+  }
+  fuel0 = fuel;
+}
+/** The trace that starts at the pc: number | steps << 16; 0 = none, or the page must be looked up first. */
+fn trace() -> u32 {
+  let ft = (s_PC >> 12u) | CTXF;
+  if (F_TAG != ft) {
+    let fe = (TLB_FETCH + ((s_PC >> 12u) & 3u)) * 64u + LID;
+    if (TT[fe] != ft) { return 0u; }
+    set_page(ft, TB[fe]);
+  }
+  if (F_HOT == 0u) { return 0u; }
+  return TBL[F_HOT + ((s_PC & 0xfffu) >> 2u)];
+}
+fn set_page(ft: u32, base: u32) {
+  F_TAG = ft;
+  F_BASE = base;
+  if (HOT) {
+    let pg = base >> 10u;
+    F_HOT = 0u;
+    if (pg < HOT_PAGES) { if (TBL[HOT_PAGES + pg] == (s_PC >> 12u)) { F_HOT = TBL[pg]; } }
+  }
+}
 
 fn tlb_drop(first: u32, end: u32) { F_TAG = 0u; for (var i = first; i < end; i++) { TT[i * 64u + LID] = 0u; } }
 fn tlb_flush() {
@@ -95,6 +148,7 @@ fn nested_trap() {
 }
 
 fn trap(cause: u32, tv: u32) {
+  unusual = true;
   let prv = s_PRIV;
   let is_int = cause >> 31u;
   let code = cause & 0x7fffffffu;
@@ -218,6 +272,7 @@ fn translate(va: u32, acc: u32) -> u32 {
     if ((pte & 1u) == 0u || (pte & 6u) == 4u) { raise(pf_cause(acc), va); return 0u; }
     if ((pte & 0xau) != 0u) { break; }
     if (level == 0u) { raise(pf_cause(acc), va); return 0u; }
+    if ((pte & 0xd0u) != 0u) { raise(pf_cause(acc), va); return 0u; }  // D, A, U are reserved in a pointer
     ppn = pte >> 10u;
     level = 0u;
   }
@@ -336,7 +391,7 @@ fn update_irq() {
   let prio = s_PLIC_PRIO;
   let m = pending && ((s_PLIC_EN0 >> UART_IRQ) & 1u) == 1u && prio > s_PLIC_TH0;
   let sv = pending && ((s_PLIC_EN1 >> UART_IRQ) & 1u) == 1u && prio > s_PLIC_TH1;
-  s_MIP = (s_MIP & ~0xa00u) | select(0u, 0x800u, m) | select(0u, 0x200u, sv);
+  s_MIP = (s_MIP & ~0xa00u) | select(0u, 0x800u, m) | select(0u, 0x200u, sv) | (s_EXTRA & 0x200u);
 }
 
 fn mmio_read(pa: u32) -> u32 {
@@ -422,6 +477,8 @@ fn mmio_write(pa: u32, val: u32) -> bool {
     if (off == 0u) { s_MIP = (s_MIP & ~8u) | ((val & 1u) << 3u); }
     else if (off == 0x4000u) { s_MTIMECMP_LO = val; }
     else if (off == 0x4004u) { s_MTIMECMP_HI = val; }
+    else if (off == 0xbff8u) { s_CYCLE_LO = val; }
+    else if (off == 0xbffcu) { s_CYCLE_HI = val; }
     return true;
   }
   off = pa - MAP_PLIC;
@@ -495,6 +552,7 @@ fn csr_read(csr: u32) -> u32 {
     case 0x104u: { return s_MIE & s_MIDELEG; }
     case 0x105u: { return s_STVEC; }
     case 0x106u: { return s_SCOUNTEREN; }
+    case 0x10au: { return (s_EXTRA >> 1u) & 1u; }
     case 0x140u: { return s_SSCRATCH; }
     case 0x141u: { return s_SEPC; }
     case 0x142u: { return s_SCAUSE; }
@@ -508,7 +566,8 @@ fn csr_read(csr: u32) -> u32 {
     case 0x304u: { return s_MIE; }
     case 0x305u: { return s_MTVEC; }
     case 0x306u: { return s_MCOUNTEREN; }
-    case 0x310u: { return 0u; }
+    case 0x30au: { return s_EXTRA & 1u; }
+    case 0x310u, 0x31au: { return 0u; }
     case 0x340u: { return s_MSCRATCH; }
     case 0x341u: { return s_MEPC; }
     case 0x342u: { return s_MCAUSE; }
@@ -542,6 +601,7 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x104u: { let d = s_MIDELEG; s_MIE = (s_MIE & ~d) | (v & d); }
     case 0x105u: { s_STVEC = v & ~2u; }
     case 0x106u: { s_SCOUNTEREN = v; }
+    case 0x10au: { s_EXTRA = (s_EXTRA & ~2u) | ((v & 1u) << 1u); }
     case 0x140u: { s_SSCRATCH = v; }
     case 0x141u: { s_SEPC = v & ~3u; }
     case 0x142u: { s_SCAUSE = v; }
@@ -559,11 +619,12 @@ fn csr_write(csr: u32, v: u32) -> bool {
     case 0x304u: { s_MIE = v & 0xaaau; }
     case 0x305u: { s_MTVEC = v & ~2u; }
     case 0x306u: { s_MCOUNTEREN = v; }
+    case 0x30au: { s_EXTRA = (s_EXTRA & ~1u) | (v & 1u); }
     case 0x340u: { s_MSCRATCH = v; }
     case 0x341u: { s_MEPC = v & ~3u; }
     case 0x342u: { s_MCAUSE = v; }
     case 0x343u: { s_MTVAL = v; }
-    case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); }
+    case 0x344u: { let m = select(0x22u, 0x2u, (s_FLAGS & F_SBI) != 0u); s_MIP = (s_MIP & ~m) | (v & m); s_EXTRA = (s_EXTRA & ~0x200u) | (v & 0x200u); update_irq(); }
     case 0x3a0u: { s_PMPCFG0 = v; }
     case 0x3b0u: { s_PMPADDR0 = v; }
     case 0xb00u: { s_CYCLE_LO = v; }
@@ -604,8 +665,7 @@ fn exec() -> bool {
         return true;
       }
     }
-    F_TAG = ft;
-    F_BASE = TB[fe];
+    set_page(ft, TB[fe]);
   }
   let inst = ram[F_BASE + ((pc & 0xfffu) >> 2u)];
 
@@ -657,7 +717,7 @@ fn exec() -> bool {
     if ((va & (size - 1u)) == 0u) {
       let vpn = va >> 12u;
       let tag = vpn | CTXD;
-      let at = select(TLB_LOAD + (vpn & 7u), TLB_STORE + (vpn & 3u), is_st) * 64u + LID;
+      let at = select(TLB_LOAD + (vpn & TLB_LM), TLB_STORE + (vpn & TLB_SM), is_st) * 64u + LID;
       if (TT[at] != tag) { tlb_fill(va, select(ACC_LOAD, ACC_STORE, is_st), at, tag); }
       if (TT[at] == tag) {
         let i = TB[at] + ((va & 0xfffu) >> 2u);
@@ -703,6 +763,7 @@ fn exec() -> bool {
 // Everything exec leaves over: memory accesses that are misaligned, missed the TLB, fault or touch a device; SYSTEM;
 // atomics; misaligned jump targets; illegal instructions.
 fn exec_slow(pc: u32, inst: u32) -> bool {
+  unusual = true;
   let op = inst & 0x7fu;
   let rd = (inst >> 7u) & 31u;
   let f3 = (inst >> 12u) & 7u;
@@ -787,8 +848,10 @@ fn exec_slow(pc: u32, inst: u32) -> bool {
           if (exc != NONE) { tval = inst; }
           else {
             if (write) {
-              var nv = old & ~src;
-              if (kind == 1u) { nv = src; } else if (kind == 2u) { nv = old | src; }
+              // mip.SEIP reads as software | device, but only the software bit is modified
+              let base = select(old, (old & ~0x200u) | (s_EXTRA & 0x200u), csr == 0x344u);
+              var nv = base & ~src;
+              if (kind == 1u) { nv = src; } else if (kind == 2u) { nv = base | src; }
               instret_written = csr_write(csr, nv);
             }
             v = old;
@@ -879,13 +942,29 @@ fn run(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_inde
   if (CAMPAIGN) { ll_reset(); }
   RB = s_RAM_BASE;
   IOB = s_IO_BASE;
-  var n = 0u;
+  N = 0u;
+  fuel = 0u; fuel0 = 0u;
   if (s_HALT == 0u) {
     update_irq();
     let tip_bit = select(0x80u, 0x20u, (s_FLAGS & F_SBI) != 0u);
     loop {
-      if (n >= P.budget || s_HALT != 0u) { break; }
-      if (CAMPAIGN) { if (n + s_STEPS == s_INJ_AT) { inject(); if (s_HALT != 0u) { break; } } }
+      if (HOT) {
+        if (fuel == 0u) {
+          settle();
+          let at = s_STEPS + N;
+          if (at % PATH == 0u && s_HALT == 0u && N != 0u && at / PATH < HOT_PATHS) { if (TBL[HOT_PAGES * 2u + at / PATH] != s_PC) { s_HALT = HALT_STRAY; } }
+          refuel();
+        }
+        if (fuel != 0u && !gave_up) {
+          let t = trace();
+          if (t != 0u && (t >> 16u) <= fuel) { hot(t & 0xffffu); continue; }
+        }
+        settle();
+        unusual = false;
+        gave_up = false;
+      }
+      if (N >= P.budget || s_HALT != 0u) { break; }
+      if (CAMPAIGN) { if (N + s_STEPS == s_INJ_AT) { inject(); if (s_HALT != 0u) { break; } unusual = true; } }
       let chi = s_CYCLE_HI; let khi = s_MTIMECMP_HI;
       let tip = chi > khi || (chi == khi && s_CYCLE_LO >= s_MTIMECMP_LO);
       s_MIP = select(s_MIP & ~tip_bit, s_MIP | tip_bit, tip);
@@ -894,20 +973,22 @@ fn run(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_inde
         if (pend == 0u) {
           if ((s_MIE & tip_bit) != 0u && !(khi == 0xffffffffu && s_MTIMECMP_LO == 0xffffffffu)) {
             s_CYCLE_LO = s_MTIMECMP_LO; s_CYCLE_HI = khi;
-            n++;
+            N++;
+            fuel = 0u; fuel0 = 0u;
             continue;
           }
           break;
         }
         s_WFI = 0u;
       }
-      if (pend != 0u && interrupt(pend)) { tick(); n++; continue; }
+      if (pend != 0u && interrupt(pend)) { tick(); N++; fuel = 0u; fuel0 = 0u; continue; }
       if (!exec()) { break; }
-      n++;
+      N++;
+      if (HOT) { if (unusual || fuel == 0u) { fuel = 0u; } else { fuel -= 1u; } fuel0 = fuel; }
     }
   }
-  s_LAST_STEPS = n;
-  if (CAMPAIGN) { s_STEPS = s_STEPS + n; }
+  s_LAST_STEPS = N;
+  if (CAMPAIGN) { s_STEPS = s_STEPS + N; }
   s_TXH = io[IOB + IO_TX_HEAD];
   s_RXT = io[IOB + IO_RX_TAIL];
   save_state(m * S_WORDS);

@@ -12,14 +12,14 @@ const name = 'wikisort', skip = !(existsSync(NATIVE) && existsSync(`build/native
 const head = () => { const h = goldenHead(name); return { ...h, limit: Math.ceil(h.total * 2 / h.c) * h.c }; };
 const summary = (o: { cls: number }[]) => o.reduce<Record<number, number>>((a, x) => { a[x.cls] = (a[x.cls] ?? 0) + 1; return a; }, {});
 
-for (const mode of ['gpu', 'cpu+gpu']) test(`campaign ${mode} = native`, { skip }, async () => {
+for (const mode of ['gpu', 'cpu+gpu', 'cpu+gpu, translated']) test(`campaign ${mode} = native`, { skip }, async () => {
   const h = head();
   const pc: Fault[] = registerFaults(256, h.total, 7).map(([s], i) => [s, 32, (1 << (i % 32)) >>> 0]);  // every pc bit
   const faults = [...registerFaults(700, h.total, 5), ...pc, ...prune(name, memoryFaults(20_000, h, 6)).run];
   const want = nativeCampaign(name, faults, h.limit);
   const { browser, page } = await openPage({ quiet: true });
   try {
-    const got = await (mode === 'gpu' ? gpuCampaign : hybridCampaign)(page, name, faults, { capacity: 2048, limit: h.limit });
+    const got = await (mode === 'gpu' ? gpuCampaign : hybridCampaign)(page, name, faults, { capacity: 2048, limit: h.limit, translate: mode.endsWith('translated') ? 600 : 0 });
     console.log(`${mode}: ${faults.length} faults, outcomes by class ${JSON.stringify(summary(want.outcomes))}`);
     assert.equal(got.outcomes.filter(Boolean).length, faults.length);
     assert.deepEqual(mismatches(got.outcomes, want.outcomes), []);

@@ -128,6 +128,7 @@ export class Machine {
       if (!(pte & 1) || ((pte & 6) === 4)) { this.raise(PF_CAUSE[acc], va); return 0; }
       if (pte & 0xa) break;                       // R or X: leaf
       if (level === 0) { this.raise(PF_CAUSE[acc], va); return 0; }
+      if (pte & 0xd0) { this.raise(PF_CAUSE[acc], va); return 0; } // D, A, U are reserved in a pointer
       ppn = pte >>> 10;
     }
     if (pte & 0x10) { if (priv === 1 && (acc === FETCH || !(ms & MS_SUM))) { this.raise(PF_CAUSE[acc], va); return 0; } }
@@ -211,7 +212,7 @@ export class Machine {
     const prio = s[S.PLIC_PRIO];
     const m = pending && ((s[S.PLIC_EN0] >>> UART_IRQ) & 1) === 1 && prio > s[S.PLIC_TH0];
     const sv = pending && ((s[S.PLIC_EN1] >>> UART_IRQ) & 1) === 1 && prio > s[S.PLIC_TH1];
-    s[S.MIP] = (s[S.MIP] & ~((1 << 11) | (1 << 9))) | (m ? 1 << 11 : 0) | (sv ? 1 << 9 : 0);
+    s[S.MIP] = (s[S.MIP] & ~((1 << 11) | (1 << 9))) | (m ? 1 << 11 : 0) | (sv ? 1 << 9 : 0) | (s[S.EXTRA] & 1 << 9);
   }
 
   /** Returns the register value, or -1 for no device (access fault). */
@@ -297,6 +298,8 @@ export class Machine {
       if (off === 0) s[S.MIP] = (s[S.MIP] & ~8) | ((v & 1) << 3);
       else if (off === 0x4000) s[S.MTIMECMP_LO] = v;
       else if (off === 0x4004) s[S.MTIMECMP_HI] = v;
+      else if (off === 0xbff8) s[S.CYCLE_LO] = v;
+      else if (off === 0xbffc) s[S.CYCLE_HI] = v;
       return true;
     }
     off = (pa - MAP.PLIC) >>> 0;
@@ -367,6 +370,7 @@ export class Machine {
       case 0x104: return s[S.MIE] & s[S.MIDELEG];
       case 0x105: return s[S.STVEC];
       case 0x106: return s[S.SCOUNTEREN];
+      case 0x10a: return s[S.EXTRA] >>> 1 & 1;
       case 0x140: return s[S.SSCRATCH];
       case 0x141: return s[S.SEPC];
       case 0x142: return s[S.SCAUSE];
@@ -380,7 +384,8 @@ export class Machine {
       case 0x304: return s[S.MIE];
       case 0x305: return s[S.MTVEC];
       case 0x306: return s[S.MCOUNTEREN];
-      case 0x310: return 0;
+      case 0x30a: return s[S.EXTRA] & 1;
+      case 0x310: case 0x31a: return 0;
       case 0x340: return s[S.MSCRATCH];
       case 0x341: return s[S.MEPC];
       case 0x342: return s[S.MCAUSE];
@@ -415,6 +420,7 @@ export class Machine {
       case 0x104: s[S.MIE] = (s[S.MIE] & ~s[S.MIDELEG]) | (v & s[S.MIDELEG]); break;
       case 0x105: s[S.STVEC] = v & ~2; break;
       case 0x106: s[S.SCOUNTEREN] = v; break;
+      case 0x10a: s[S.EXTRA] = (s[S.EXTRA] & ~2) | (v & 1) << 1; break;
       case 0x140: s[S.SSCRATCH] = v; break;
       case 0x141: s[S.SEPC] = v & ~3; break;
       case 0x142: s[S.SCAUSE] = v; break;
@@ -432,11 +438,18 @@ export class Machine {
       case 0x304: s[S.MIE] = v & 0xaaa; break;
       case 0x305: s[S.MTVEC] = v & ~2; break;
       case 0x306: s[S.MCOUNTEREN] = v; break;
+      case 0x30a: s[S.EXTRA] = (s[S.EXTRA] & ~1) | (v & 1); break;
       case 0x340: s[S.MSCRATCH] = v; break;
       case 0x341: s[S.MEPC] = v & ~3; break;
       case 0x342: s[S.MCAUSE] = v; break;
       case 0x343: s[S.MTVAL] = v; break;
-      case 0x344: { const m = s[S.FLAGS] & F_SBI ? 0x2 : 0x22; s[S.MIP] = (s[S.MIP] & ~m) | (v & m); break; }
+      case 0x344: {
+        const m = s[S.FLAGS] & F_SBI ? 0x2 : 0x22;
+        s[S.MIP] = (s[S.MIP] & ~m) | (v & m);
+        s[S.EXTRA] = (s[S.EXTRA] & ~0x200) | (v & 0x200);
+        this.updateIrq();
+        break;
+      }
       case 0x3a0: s[S.PMPCFG0] = v; break;
       case 0x3b0: s[S.PMPADDR0] = v; break;
       case 0xb00: s[S.CYCLE_LO] = v; break;
@@ -604,9 +617,9 @@ export class Machine {
         const csr = inst >>> 20, kind = f3 & 3, src = f3 & 4 ? rs1 : a;
         const write = kind === 1 || rs1 !== 0;
         if (((csr >>> 8) & 3) > priv || (write && (csr >>> 10) === 3)) { this.raise(2, inst); break; }
-        const old = this.csrRead(csr);
+        const old = this.csrRead(csr), base = csr === 0x344 ? (old & ~0x200) | (s[S.EXTRA] & 0x200) : old; // mip.SEIP reads as software | device, but only the software bit is modified
         if (this.exc >= 0) { this.tval = inst; break; }
-        if (write) instretWritten = this.csrWrite(csr, kind === 1 ? src : kind === 2 ? old | src : old & ~src);
+        if (write) instretWritten = this.csrWrite(csr, kind === 1 ? src : kind === 2 ? base | src : base & ~src);
         v = old;
         break;
       }

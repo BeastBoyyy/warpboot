@@ -23,6 +23,8 @@ struct C {
 @group(0) @binding(7) var<storage, read> gold: array<u32>;    // states[k], page maps[k], final IO
 @group(0) @binding(8) var<storage, read_write> res: array<u32>;  // 8 words per machine, in order
 
+const HALT_STRAY: u32 = 0x5354u;  // core-campaign.wgsl
+
 var<workgroup> diff_state: atomic<u32>;
 var<workgroup> diff_tx: atomic<u32>;
 var<workgroup> diff_pages: atomic<u32>;
@@ -75,9 +77,10 @@ fn check(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid
   if (st[s + S_CYCLE_LO] - st[s + S_CK_CYCLE] > U.idle_cycles) { idle = st[s + S_IDLE] + 1u; }
   // Fewer steps than a full slice without a halt: asleep or stalled for good.
   let k = st[s + S_STEPS] / U.slice;
-  let finished = idle >= 2u || st[s + S_HALT] != 0u || st[s + S_LAST_STEPS] != U.slice || st[s + S_STEPS] >= U.limit;
+  let stray = st[s + S_HALT] == HALT_STRAY;
+  let finished = !stray && (idle >= 2u || st[s + S_HALT] != 0u || st[s + S_LAST_STEPS] != U.slice || st[s + S_STEPS] >= U.limit);
   var gone = false;   // left the golden control flow, and the CPU is to redo it
-  if (U.evict != 0u && !finished) { gone = k >= U.checkpoints || st[s + S_PC] != gold[k * S_WORDS + S_PC]; }
+  if (U.evict != 0u && !finished) { gone = stray || k >= U.checkpoints || st[s + S_PC] != gold[k * S_WORDS + S_PC]; }
   let ended = finished || gone;
   let past = U.early == 0u || k >= U.checkpoints;   // nothing to compare with
   if (ended || past) {

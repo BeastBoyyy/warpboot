@@ -9,7 +9,7 @@ pub const SCAUSE: usize = 47; pub const STVAL: usize = 48; pub const SATP: usize
 pub const CYCLE: usize = 52; pub const INSTRET: usize = 54; pub const MTIMECMP: usize = 56; pub const RES_ADDR: usize = 58; pub const RES_VALID: usize = 59;
 pub const HALT: usize = 60; pub const WFI: usize = 61; pub const FLAGS: usize = 62; pub const TOHOST: usize = 63;
 pub const UART_IER: usize = 64; pub const UART_LCR: usize = 65; pub const UART_MCR: usize = 66; pub const UART_SCR: usize = 67; pub const UART_DLL: usize = 68;
-pub const UART_DLM: usize = 69; pub const UART_FCR: usize = 70;
+pub const UART_DLM: usize = 69; pub const UART_FCR: usize = 70; pub const EXTRA: usize = 71;
 pub const PLIC_PRIO: usize = 72; pub const PLIC_EN0: usize = 73; pub const PLIC_EN1: usize = 74; pub const PLIC_TH0: usize = 75; pub const PLIC_TH1: usize = 76;
 pub const PLIC_CLAIMED: usize = 77; pub const RAM_SIZE: usize = 78; pub const RAM_BASE: usize = 79; pub const IO_BASE: usize = 80;
 pub const PMPCFG0: usize = 81; pub const PMPADDR0: usize = 82; pub const LAST_STEPS: usize = 83; pub const PMAP_BASE: usize = 84; pub const TXH: usize = 85; pub const RXT: usize = 86;
@@ -199,6 +199,7 @@ impl<const W: bool> Machine<W> {
             if pte & 1 == 0 || pte & 6 == 4 { self.raise(PF[acc], va); return 0; }
             if pte & 0xa != 0 { break; }
             if level == 0 { self.raise(PF[acc], va); return 0; }
+            if pte & 0xd0 != 0 { self.raise(PF[acc], va); return 0; }  // D, A, U are reserved in a pointer
             ppn = pte >> 10; level = 0;
         }
         let bad = if pte & 0x10 != 0 { p == 1 && (acc == FETCH || ms & SUM == 0) } else { p == 0 };
@@ -304,7 +305,7 @@ impl<const W: bool> Machine<W> {
         let pr = self.s[PLIC_PRIO];
         let m = pend && self.s[PLIC_EN0] >> UART_IRQ & 1 == 1 && pr > self.s[PLIC_TH0];
         let sv = pend && self.s[PLIC_EN1] >> UART_IRQ & 1 == 1 && pr > self.s[PLIC_TH1];
-        self.s[MIP] = (self.s[MIP] & !(1 << 11 | 1 << 9)) | (m as u32) << 11 | (sv as u32) << 9;
+        self.s[MIP] = (self.s[MIP] & !(1 << 11 | 1 << 9)) | (m as u32) << 11 | (sv as u32) << 9 | self.s[EXTRA] & 1 << 9;
     }
     #[cold]
     #[inline(never)]
@@ -367,7 +368,10 @@ impl<const W: bool> Machine<W> {
             match o {
                 0 => self.s[MIP] = (self.s[MIP] & !8) | (v & 1) << 3,
                 0x4000 => self.cmp = (self.cmp & !0xffff_ffff) | v as u64,
-                0x4004 => self.cmp = (self.cmp & 0xffff_ffff) | (v as u64) << 32, _ => {}
+                0x4004 => self.cmp = (self.cmp & 0xffff_ffff) | (v as u64) << 32,
+                0xbff8 => { self.cyc = (self.cyc & !0xffff_ffff) | v as u64; self.j.clock = true }
+                0xbffc => { self.cyc = (self.cyc & 0xffff_ffff) | (v as u64) << 32; self.j.clock = true }
+                _ => {}
             }
             return true;
         }
@@ -428,10 +432,10 @@ impl<const W: bool> Machine<W> {
         let s = &self.s;
         match csr {
             0x100 => return s[MSTATUS] & SSTATUS_W, 0x104 => return s[MIE] & s[MIDELEG], 0x105 => return s[STVEC], 0x106 => return s[SCOUNTEREN],
-            0x140 => return s[SSCRATCH], 0x141 => return s[SEPC], 0x142 => return s[SCAUSE], 0x143 => return s[STVAL], 0x144 => return s[MIP] & s[MIDELEG],
+            0x10a => return s[EXTRA] >> 1 & 1, 0x140 => return s[SSCRATCH], 0x141 => return s[SEPC], 0x142 => return s[SCAUSE], 0x143 => return s[STVAL], 0x144 => return s[MIP] & s[MIDELEG],
             0x180 => if !(s[PRIV] == 1 && s[MSTATUS] & TVM != 0) { return s[SATP] },
             0x300 => return s[MSTATUS], 0x301 => return MISA, 0x302 => return s[MEDELEG], 0x303 => return s[MIDELEG], 0x304 => return s[MIE], 0x305 => return s[MTVEC],
-            0x306 => return s[MCOUNTEREN], 0x310 => return 0, 0x340 => return s[MSCRATCH], 0x341 => return s[MEPC], 0x342 => return s[MCAUSE], 0x343 => return s[MTVAL],
+            0x306 => return s[MCOUNTEREN], 0x30a => return s[EXTRA] & 1, 0x310 | 0x31a => return 0, 0x340 => return s[MSCRATCH], 0x341 => return s[MEPC], 0x342 => return s[MCAUSE], 0x343 => return s[MTVAL],
             0x344 => return s[MIP], 0x3a0 => return s[PMPCFG0], 0x3b0 => return s[PMPADDR0],
             0xb00 => return self.cyc as u32, 0xb02 => return self.ins as u32, 0xb80 => return (self.cyc >> 32) as u32, 0xb82 => return (self.ins >> 32) as u32,
             _ => {}
@@ -457,13 +461,14 @@ impl<const W: bool> Machine<W> {
         match csr {
             0x100 => { s[MSTATUS] = (s[MSTATUS] & !SSTATUS_W) | (v & SSTATUS_W); self.rectx() }
             0x104 => s[MIE] = (s[MIE] & !s[MIDELEG]) | (v & s[MIDELEG]), 0x105 => s[STVEC] = v & !2, 0x106 => s[SCOUNTEREN] = v,
+            0x10a => s[EXTRA] = s[EXTRA] & !2 | (v & 1) << 1, 0x30a => s[EXTRA] = s[EXTRA] & !1 | v & 1,
             0x140 => s[SSCRATCH] = v, 0x141 => s[SEPC] = v & !3, 0x142 => s[SCAUSE] = v, 0x143 => s[STVAL] = v,
             0x144 => s[MIP] = (s[MIP] & !(s[MIDELEG] & 2)) | (v & s[MIDELEG] & 2),
             0x180 => { let v = v & 0x803f_ffff; if v != s[SATP] { s[SATP] = v; self.flush(); self.rectx() } }
             0x300 => { let mut w = MSTATUS_W; if v >> 11 & 3 == 2 { w &= !MPP; } s[MSTATUS] = (s[MSTATUS] & !w) | (v & w); self.rectx() }
             0x302 => s[MEDELEG] = v & 0xb3ff, 0x303 => s[MIDELEG] = v & 0x222, 0x304 => s[MIE] = v & 0xaaa, 0x305 => s[MTVEC] = v & !2, 0x306 => s[MCOUNTEREN] = v,
             0x340 => s[MSCRATCH] = v, 0x341 => s[MEPC] = v & !3, 0x342 => s[MCAUSE] = v, 0x343 => s[MTVAL] = v,
-            0x344 => { let m = if s[FLAGS] & F_SBI != 0 { 2 } else { 0x22 }; s[MIP] = (s[MIP] & !m) | (v & m) }
+            0x344 => { let m = if s[FLAGS] & F_SBI != 0 { 2 } else { 0x22 }; s[MIP] = (s[MIP] & !m) | (v & m); s[EXTRA] = s[EXTRA] & !0x200 | v & 0x200; self.update_irq() }
             0x3a0 => s[PMPCFG0] = v, 0x3b0 => s[PMPADDR0] = v,
             0xb00 => { self.cyc = lo(self.cyc); self.j.clock = true } 0xb80 => { self.cyc = hi(self.cyc); self.j.clock = true }
             0xb02 => { self.ins = lo(self.ins); return true } 0xb82 => { self.ins = hi(self.ins); return true }
@@ -589,7 +594,9 @@ impl<const W: bool> Machine<W> {
         let old = self.csr_read(csr);
         if self.exc != NOEXC { self.tval = inst; return no; }
         let mut i = false;
-        if write { i = self.csr_write(csr, match kind { 1 => src, 2 => old | src, _ => old & !src }); }
+        // mip.SEIP reads as software | device, but only the software bit is modified
+        let base = if csr == 0x344 { old & !0x200 | self.s[EXTRA] & 0x200 } else { old };
+        if write { i = self.csr_write(csr, match kind { 1 => src, 2 => base | src, _ => base & !src }); }
         Some((old, true, i))
     }
     #[inline(never)]
