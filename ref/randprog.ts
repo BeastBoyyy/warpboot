@@ -153,3 +153,16 @@ export function randomProgram(seed: number, bodyLen = 3000, opts: { paging?: boo
   m.s[S.PC] = MAP.RAM;
   return m;
 }
+
+/** One machine for every way that two software-set interrupts can meet: who may take them (mideleg), in which mode, with interrupts on or off. */
+export function interruptMachines(): Machine[] {
+  const out: Machine[] = [];
+  for (const priv of [0, 1, 3]) for (const deleg of [0, 0x2, 0x20, 0x22]) for (const on of [0, 0x2, 0x8, 0xa]) for (const pend of [0x2, 0x20, 0x22]) {
+    const m = new Machine(0x10000), s = m.s;
+    m.ram.fill(0x13);  // nop
+    s[S.PC] = 0x80000000; s[S.PRIV] = priv; s[S.MSTATUS] = on; s[S.MIDELEG] = deleg; s[S.MIE] = 0x22; s[S.MIP] = pend;
+    s[S.MTVEC] = 0x80001000; s[S.STVEC] = 0x80002000;
+    out.push(m);
+  }
+  return out;
+}

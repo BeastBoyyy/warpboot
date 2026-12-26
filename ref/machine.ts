@@ -78,7 +78,7 @@ export class Machine {
     const s = this.s, priv = s[S.PRIV], ms = s[S.MSTATUS], deleg = s[S.MIDELEG];
     const mOn = priv < 3 || (ms & MS_MIE) !== 0;
     const sOn = priv < 1 || (priv === 1 && (ms & MS_SIE) !== 0);
-    const cand = (mOn ? pend & ~deleg : 0) | (sOn ? pend & deleg : 0);
+    const cand = (mOn ? pend & ~deleg : 0) || (sOn ? pend & deleg : 0);
     if (cand === 0) return false;
     for (const c of IRQ_ORDER) if (cand & (1 << c)) { this.trap((0x80000000 | c) >>> 0, 0); return true; }
     return false;
