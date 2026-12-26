@@ -20,7 +20,7 @@ for e in 'B C Zca Zba Zbb Zbs Zbc Zbkc Zbkb Zbkx Zkn Zknd Zkne Zknh Zicbom'.spli
 t = sub(t, r'^params:\n', ''.join(f'  - name: {e}\n    version: = 1.0.0\n' for e in 'Zicclsm Svade Sstvecd Sscounterenw Ssccptr'.split()) + 'params:\n')
 t = sub(t, r'^  (MUTABLE_MISA_[BC]|CACHE_BLOCK_SIZE|FORCE_UPGRADE_CBO_INVAL_TO_FLUSH|HPM_COUNTER\d_WIDTH|PMP_\w+|ARCH_ID_VALUE|IMP_ID_VALUE):.*\n', '')
 t = sub(t, r'^  # Zicbom.*\n', '')
-t = sub(t, r'^  HPM_EVENTS:\n(    - .*\n)+', '  HPM_EVENTS: []\n')
+t = sub(t, r'^  HPM_EVENTS:\n(    - .*\n)+', '')  # there are no such counters
 t = sub(t, r'^  HPM_COUNTER_EN:\n(    - .*\n)+', '  HPM_COUNTER_EN:\n' + '    - false\n' * 32)
 t = sub(t, r'^  COUNTINHIBIT_EN:\n(    - .*\n)+', '  COUNTINHIBIT_EN:\n' + '    - false\n' * 32)
 for k, v in {
