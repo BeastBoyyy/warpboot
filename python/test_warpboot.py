@@ -84,5 +84,13 @@ class Test(unittest.TestCase):
             self.s.close(m)
 
 
+@unittest.skipUnless(NATIVE.exists() and (ROOT / "build/guest/alpine.cpio").exists(), "native/ or build/guest/alpine.cpio is missing")
+class Alpine(unittest.TestCase):
+    def test_python_in_the_guest(self):
+        with Session(alpine=True) as s:
+            r = s.exec(0, "python3 -c 'import hashlib; print(hashlib.sha256(b\"abc\").hexdigest()[:8], 2**100)'")
+            self.assertEqual(r[:3], ("ok", 0, "ba7816bf 1267650600228229401496703205376\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

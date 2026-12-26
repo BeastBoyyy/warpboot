@@ -41,7 +41,7 @@ export function buildDtb(root: DtNode): Uint8Array {
 
 export const TIMEBASE_HZ = 10_000_000; // guest time: one step = 100 ns
 
-export function machineDt(ramBytes: number, bootargs: string, initrd?: [start: number, end: number]): DtNode {
+export function machineDt(ramBytes: number, bootargs: string, initrd?: [start: number, end: number], rvc = false): DtNode {
   const INTC = 1, PLIC = 2;
   return {
     name: '', props: { '#address-cells': 1, '#size-cells': 1, compatible: 'warpboot,rv32', model: 'WarpBoot RV32' },
@@ -54,8 +54,8 @@ export function machineDt(ramBytes: number, bootargs: string, initrd?: [start: n
           name: 'cpu@0',
           props: {
             device_type: 'cpu', reg: 0, status: 'okay', compatible: 'riscv', 'mmu-type': 'riscv,sv32',
-            'riscv,isa': 'rv32ima_zicsr_zifencei', 'riscv,isa-base': 'rv32i',
-            'riscv,isa-extensions': ['i', 'm', 'a', 'zicsr', 'zifencei', 'zicntr'],
+            'riscv,isa': `rv32ima${rvc ? 'c' : ''}_zicsr_zifencei`, 'riscv,isa-base': 'rv32i',
+            'riscv,isa-extensions': ['i', 'm', 'a', ...(rvc ? ['c'] : []), 'zicsr', 'zifencei', 'zicntr'],
           },
           children: [{ name: 'interrupt-controller', props: { '#interrupt-cells': 1, 'interrupt-controller': true, compatible: 'riscv,cpu-intc', phandle: INTC } }],
         }],

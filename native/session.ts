@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { linuxMachine } from '../ref/boot.ts';
 import { buildCpio, type CpioFile } from '../ref/cpio.ts';
+import type { Machine } from '../ref/machine.ts';
 import { machineFile } from '../ref/machinefile.ts';
 import { BOOTARGS, NATIVE } from '../bench/workloads.ts';
 
@@ -13,6 +14,14 @@ import { BOOTARGS, NATIVE } from '../bench/workloads.ts';
  *  `out` is what it printed until then, and the way on is to fork a snapshot. steps = instructions the machine ran. */
 export interface Result { status: 'ok' | 'timeout' | 'stuck' | 'halted'; code: number; out: string; steps: number }
 interface Answer { status: string; value: number; steps: number; text: Buffer }
+
+/** `files` are put into the file system. `alpine`: with Python and git (scripts/fetch-alpine.mjs), and 256 MiB. */
+export interface Guest { image?: string; ramMiB?: number; files?: CpioFile[]; alpine?: boolean }
+export function guest(o: Guest): Machine {
+  const files = o.files && buildCpio(o.alpine ? o.files.map((f) => ({ ...f, path: `alpine/${f.path}` })) : o.files);
+  const initrd = o.alpine ? Buffer.concat([readFileSync('build/guest/alpine.cpio'), ...(files ? [files] : [])]) : files;
+  return linuxMachine(readFileSync(o.image ?? 'build/guest/Image'), (o.ramMiB ?? (o.alpine ? 256 : 64)) << 20, BOOTARGS, initrd, o.alpine);
+}
 
 export class Session {
   private p: ChildProcess;
@@ -29,11 +38,11 @@ export class Session {
     this.p.stdin!.on('error', () => {});  // 'close' tells
   }
 
-  /** Boots Linux. `files` are put into its file system. Machine 0 is then ready. */
-  static async boot(o: { image?: string; ramMiB?: number; files?: CpioFile[] } = {}): Promise<Session> {
+  /** Boots Linux. Machine 0 is then ready. */
+  static async boot(o: Guest = {}): Promise<Session> {
     const dir = mkdtempSync(join(tmpdir(), 'warpboot-')), file = join(dir, 'machine.bin');
     try {
-      writeFileSync(file, machineFile([linuxMachine(readFileSync(o.image ?? 'build/guest/Image'), (o.ramMiB ?? 64) << 20, BOOTARGS, o.files && buildCpio(o.files))]));
+      writeFileSync(file, machineFile([guest(o)]));
       const s = new Session(file);
       await new Promise<Answer>((done, fail) => s.waiting.set(0, { done, fail }));
       return s;

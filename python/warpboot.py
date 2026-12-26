@@ -34,15 +34,16 @@ class Snapshot:
 
 class Session:
     """Client of `warpboot-native session` (native/src/session.rs). Machine 0 is ready after the start; `base` is its state then.
-    Every method may be called from any thread; commands on different machines run in parallel."""
+    Every method may be called from any thread; commands on different machines run in parallel.
+    `alpine`: a system with Python and git (node scripts/fetch-alpine.mjs). `ram_mib` 0: 64, or 256 with Alpine."""
 
-    def __init__(self, ram_mib: int = 64):
+    def __init__(self, ram_mib: int = 0, alpine: bool = False):
         self._lock, self._tags, self._dead, self._closed = threading.Lock(), itertools.count(1), collections.deque(), False
         ready = Future()
         self._waiting: dict[int, Future] = {0: ready}
         with tempfile.TemporaryDirectory(prefix="warpboot-") as d:
             machine = pathlib.Path(d, "machine.bin")
-            subprocess.run(["node", "--disable-warning=ExperimentalWarning", "native/machine.ts", str(machine), str(ram_mib)], cwd=ROOT, check=True)
+            subprocess.run(["node", "--disable-warning=ExperimentalWarning", "native/machine.ts", str(machine), str(ram_mib), *["alpine"] * alpine], cwd=ROOT, check=True)
             self._p = subprocess.Popen([str(NATIVE), "session", str(machine)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             threading.Thread(target=self._read, daemon=True).start()
             ready.result()
