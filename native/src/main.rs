@@ -8,6 +8,7 @@
 //   prune    <golden.bin> <faults.bin> <out.bin>      exact def/use pruning: when is each flipped bit first read?
 //   session  <machine.bin>                            machines for a program to use: run commands, snapshot, fork (session.rs)
 // Files are little-endian u32 words. machines.bin: "WBM1", count, ramWords, then per machine: state, IO, RAM.
+mod jit;
 mod machine;
 mod session;
 use machine::*;
@@ -83,12 +84,16 @@ const LATENT: u32 = 100; const STRAY: u32 = 101;
 const VANISHED: u32 = 0; const SAME: u32 = 1; const DIFF: u32 = 2; const LIMIT: u32 = 3; const STUCK: u32 = 4; const IDLE: u32 = 5; const LOOP: u32 = 6;
 struct Outcome { id: usize, class: u32, step: u32, hash: u32, prv: u32, pc: u32, out: Vec<u8> }
 
-struct Campaign { g: Golden, f: Vec<u32>, limit: u32, early: bool, gold: Vec<u8>, steps: AtomicU64 }
+struct Campaign { g: Golden, f: Vec<u32>, order: Vec<usize>,  // faults by time: the next one starts from almost the same RAM
+    limit: u32, early: bool, gold: Vec<u8>, steps: AtomicU64 }
 impl Campaign {
     fn new(golden: &str, faults: &str, limit: &str, early: bool) -> Self {
         let g = Golden::load(golden);
         let gold = tx(&g.io, g.states[g.states.len() - 1][TXH]);
-        Campaign { g, f: rd(faults), limit: limit.parse().unwrap(), early, gold, steps: AtomicU64::new(0) }  // faults: step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask
+        let f = rd(faults);
+        let mut order: Vec<usize> = (0..f.len() / 3).collect();
+        order.sort_by_key(|&i| f[i * 3]);
+        Campaign { g, f, order, limit: limit.parse().unwrap(), early, gold, steps: AtomicU64::new(0) }  // faults: step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask
     }
     fn len(&self) -> usize { self.f.len() / 3 }
 }
@@ -107,15 +112,19 @@ impl<'a> Worker<'a> {
         let mut k = (at / g.c) as usize;
         for p in 0..g.pages {
             let want = g.pmaps[k * g.pages + p];
-            if m.dirty[p] || cur[p] != want { m.ram[p * PW..(p + 1) * PW].copy_from_slice(g.page(k, p)); cur[p] = want; m.dirty[p] = false; }
+            if m.dirty[p] || cur[p] != want {
+                if m.ram[p * PW..(p + 1) * PW] != *g.page(k, p) { m.ram[p * PW..(p + 1) * PW].copy_from_slice(g.page(k, p)); m.ram_changed(p); }
+                cur[p] = want; m.dirty[p] = false;
+            }
         }
         m.flush();
         m.s = g.states[k];
         m.io.copy_from_slice(&g.io); m.io[TX_HEAD] = m.s[TXH]; m.io[RX_TAIL] = m.s[RXT];
         let mut done = m.run(at % g.c) as u64;
         let (prv, pc) = (m.s[PRIV], m.s[PC]);   // where the fault hits
-        if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); }
+        if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); m.ram_changed((reg - 64) / PW); }
         let mut step = at;
+        let mut differs = 0;  // a page that was not golden at the last checkpoint: look there first
         let (mut idle, mut ck) = (0, g.states[k][CYCLE]);
         let class = loop {
             let want = g.c - step % g.c;
@@ -130,7 +139,10 @@ impl<'a> Worker<'a> {
             ck = m.s[CYCLE];
             if c.early && idle >= 2 { break IDLE; }
             if c.early && k <= last && same(&m.s, &g.states[k]) && tx(&m.io, m.s[TXH]) == c.gold[..m.s[TXH] as usize]
-                && (0..g.pages).all(|p| (!m.dirty[p] && cur[p] == g.pmaps[k * g.pages + p]) || m.ram[p * PW..(p + 1) * PW] == *g.page(k, p)) { break VANISHED; }
+            {
+                let golden = |p: usize| (!m.dirty[p] && cur[p] == g.pmaps[k * g.pages + p]) || m.ram[p * PW..(p + 1) * PW] == *g.page(k, p);
+                if golden(differs) { match (0..g.pages).find(|&p| !golden(p)) { Some(p) => differs = p, None => break VANISHED } }
+            }
             if step >= c.limit { break LIMIT; }
             if scout { break if k <= last && m.s[PC] == g.states[k][PC] { LATENT } else { STRAY }; }
         };
@@ -162,7 +174,7 @@ fn campaign(a: &[String]) {
     let mut res: Vec<Outcome> = std::thread::scope(|sc| (0..threads).map(|_| sc.spawn(|| {
         let mut w = Worker::new(&c);
         let mut out = vec![];
-        loop { let i = next.fetch_add(1, Relaxed); if i >= c.len() { break out; } out.push(w.run(i, false)); }
+        loop { let i = next.fetch_add(1, Relaxed); if i >= c.len() { break out; } out.push(w.run(c.order[i], false)); }
     })).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect());
     let secs = t0.elapsed().as_secs_f64();
     let n = save(&a[2], &mut res, false);
@@ -189,6 +201,7 @@ fn serve(a: &[String]) {
             loop {
                 let i = next.fetch_add(1, Relaxed);
                 if i >= c.len() { break; }
+                let i = c.order[i];
                 let r = w.run(i, true);
                 match r.class { LATENT => lat.push(i), STRAY => stray.push(i), _ => { println!("d {i}"); out.push(r) } }
             }

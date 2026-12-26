@@ -72,7 +72,7 @@ impl Slot {
     /// Becomes the machine of the snapshot. Copies only the pages that differ from it.
     fn load(&mut self, from: &Snap) {
         for (p, page) in from.pages.iter().enumerate() {
-            if self.m.dirty[p] || !Arc::ptr_eq(page, &self.pages[p]) { self.m.ram[p * PW..(p + 1) * PW].copy_from_slice(page); }
+            if self.m.dirty[p] || !Arc::ptr_eq(page, &self.pages[p]) { self.m.ram[p * PW..(p + 1) * PW].copy_from_slice(page); self.m.ram_changed(p); }
         }
         self.pages.clone_from(&from.pages);
         self.m.s = from.s; self.m.io.clone_from(&from.io); self.execs = from.execs; self.lost = false;

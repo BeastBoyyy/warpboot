@@ -1,6 +1,7 @@
 // Native port of ref/machine.ts (same flat state layout, same step semantics, bit for bit), made fast with
-// software TLBs. It is the fair CPU baseline for the GPU and a fast oracle. The TLBs are invisible to the guest:
-// any store to a page that page-table entries were read from, and any satp write, drops them.
+// software TLBs and a translator to x86-64 (jit.rs). It is the fair CPU baseline for the GPU and a fast oracle. The TLBs are
+// invisible to the guest: any store to a page that page-table entries were read from, and any satp write, drops them.
+use crate::jit;
 pub const PC: usize = 32; pub const PRIV: usize = 33; pub const MSTATUS: usize = 34; pub const MEDELEG: usize = 35; pub const MIDELEG: usize = 36;
 pub const MIE: usize = 37; pub const MIP: usize = 38; pub const MTVEC: usize = 39; pub const MSCRATCH: usize = 40; pub const MEPC: usize = 41;
 pub const MCAUSE: usize = 42; pub const MTVAL: usize = 43; pub const STVEC: usize = 44; pub const SSCRATCH: usize = 45; pub const SEPC: usize = 46;
@@ -22,17 +23,18 @@ const F_SBI: u32 = 1;
 const M_RAM: u32 = 0x8000_0000; const M_UART: u32 = 0x1000_0000; const M_CLINT: u32 = 0x0200_0000; const M_PLIC: u32 = 0x0c00_0000;
 const UART_IRQ: u32 = 10;
 const MISA: u32 = 0x4014_1101;
-const SIE: u32 = 2; const MIE_: u32 = 8; const SPIE: u32 = 32; const MPIE: u32 = 128; const SPP: u32 = 256; const MPP: u32 = 0x1800;
+pub const SIE: u32 = 2; const MIE_: u32 = 8; const SPIE: u32 = 32; const MPIE: u32 = 128; const SPP: u32 = 256; const MPP: u32 = 0x1800;
 const MPRV: u32 = 1 << 17; const SUM: u32 = 1 << 18; const MXR: u32 = 1 << 19; const TVM: u32 = 1 << 20; const TW: u32 = 1 << 21; const TSR: u32 = 1 << 22;
 const MSTATUS_W: u32 = SIE | MIE_ | SPIE | MPIE | SPP | MPP | MPRV | SUM | MXR | TVM | TW | TSR;
-const SSTATUS_W: u32 = SIE | SPIE | SPP | SUM | MXR;
-const FETCH: usize = 0; const LOAD: usize = 1; const STORE: usize = 2;
+pub const SSTATUS_W: u32 = SIE | SPIE | SPP | SUM | MXR;
+pub const FETCH: usize = 0; pub const LOAD: usize = 1; pub const STORE: usize = 2;
 const PF: [u32; 3] = [12, 13, 15]; const AF: [u32; 3] = [1, 5, 7];
-const NOEXC: u32 = u32::MAX;
-const TLBN: usize = 256;
+pub const NOEXC: u32 = u32::MAX;
+pub const TLBN: usize = 256;
 
+/// tag: virtual page | context (ctx_f, ctx_d); add: what to add to a virtual address to get the RAM byte offset.
 #[derive(Clone, Copy)]
-struct T { tag: u32, off: u32 }
+pub struct T { pub tag: u32, pub add: u32 }
 
 /// `W`: record every access to a watched RAM word and the instruction word of each step (prune in main.rs).
 pub struct Machine<const W: bool = false> {
@@ -40,15 +42,17 @@ pub struct Machine<const W: bool = false> {
     pub ram: Vec<u32>,
     pub io: Vec<u32>,
     pub campaign: bool,          // detect trap loops (nested_trap); off = exactly the reference
-    ll_n: u32, ll_a: u32, ll_b: u32, ll_dirty: bool,
+    ll_n: u32, ll_a: u32, ll_b: u32, pub ll_dirty: bool,
     pub dirty: Vec<bool>,        // pages stored to since the caller last cleared it (call flush() after clearing)
-    ram_size: u32,
+    pub ram_size: u32,
     cyc: u64, cmp: u64, ins: u64,
-    exc: u32, tval: u32, stall: bool,
-    att: bool,                   // something changed that the per-step interrupt/halt check depends on
-    tlb: [[T; TLBN]; 3],
-    ctx_f: u32, ctx_d: u32,      // translation context in the TLB tag: 8 = bare, else priv | SUM << 1 | MXR << 2
+    pub exc: u32, tval: u32, stall: bool,
+    pub att: bool,               // something changed that the per-step interrupt/halt check depends on
+    pub tlb: [[T; TLBN]; 3],
+    pub ctx_f: u32, pub ctx_d: u32,  // translation context in the TLB tag, bits 4-7: 8 = bare, else priv | SUM << 1 | MXR << 2
     is_pt: Vec<bool>, pt_list: Vec<u32>,
+    pub interpret: bool,         // never translate
+    pub j: jit::Link, pub jit: Option<Box<jit::Jit>>,
     pub watch: Vec<u64>, pub touched: Vec<(u32, bool)>, pub inst: Option<u32>, // W only: bit per RAM word; (word, overwritten)
 }
 
@@ -56,21 +60,25 @@ impl<const W: bool> Machine<W> {
     pub fn new(s: [u32; WORDS], io: Vec<u32>, ram: Vec<u32>) -> Self {
         let pages = ram.len() / 1024;
         let mut m = Machine { ram_size: (ram.len() * 4) as u32, s, ram, io, campaign: false, ll_n: 0, ll_a: 0, ll_b: 0, ll_dirty: true, dirty: vec![false; pages], cyc: 0, cmp: 0, ins: 0, exc: NOEXC, tval: 0, stall: false, att: false,
-            tlb: [[T { tag: 0, off: 0 }; TLBN]; 3], ctx_f: 0, ctx_d: 0, is_pt: vec![false; pages], pt_list: vec![], watch: if W { vec![0; pages * 16] } else { vec![] }, touched: vec![], inst: None };
+            tlb: [[T { tag: 0, add: 0 }; TLBN]; 3], ctx_f: 0, ctx_d: 0, is_pt: vec![false; pages], pt_list: vec![], interpret: W || !jit::AVAILABLE, j: Default::default(), jit: None, watch: if W { vec![0; pages * 16] } else { vec![] }, touched: vec![], inst: None };
         m.flush();
         m
     }
     pub fn flush(&mut self) {
         for t in self.tlb.iter_mut() { for e in t.iter_mut() { e.tag = 0; } }
         for p in self.pt_list.drain(..) { self.is_pt[p as usize] = false; }
+        if let Some(j) = &mut self.jit { j.forget_paths(&mut self.j); }
     }
+    /// Call it for every RAM page that the caller itself writes to: code translated from there is gone.
+    pub fn ram_changed(&mut self, page: usize) { if let Some(j) = &mut self.jit { j.drop_page(page, &mut self.j); j.drops.remove(&(page as u32)); } }
     fn rectx(&mut self) {
         let (ms, p) = (self.s[MSTATUS], self.s[PRIV]);
         let bits = |p: u32| p | ((ms >> 18) & 3) << 1;
         let sv = self.s[SATP] >> 31 != 0;
         let dp = if ms & MPRV != 0 && p == 3 { (ms >> 11) & 3 } else { p };
-        self.ctx_f = 1 << 31 | (if p == 3 || !sv { 8 } else { bits(p) }) << 20;
-        self.ctx_d = 1 << 31 | (if dp == 3 || !sv { 8 } else { bits(dp) }) << 20;
+        self.ctx_f = 1 << 11 | (if p == 3 || !sv { 8 } else { bits(p) }) << 4;
+        self.ctx_d = 1 << 11 | (if dp == 3 || !sv { 8 } else { bits(dp) }) << 4;
+        self.j.ctx = self.j.ctx & !0xff | (self.ctx_f & 0xf0) | (self.ctx_d >> 4 & 15);
     }
 
     pub fn run(&mut self, budget: u32) -> u32 {
@@ -98,7 +106,12 @@ impl<const W: bool> Machine<W> {
                 let until = if self.cyc >= self.cmp { u64::MAX } else { self.cmp };
                 self.att = false;
                 let mut ok = true;
-                while n < budget && !self.att && self.cyc < until { ok = self.exec(); if !ok { break; } n += 1; }
+                if !self.interpret {
+                    let left = ((budget - n) as u64).min(until - self.cyc);
+                    // SAFETY: `interpret` is always set if W, so this is a Machine<false>.
+                    ok = unsafe { &mut *(self as *mut Self as *mut Machine<false>) }.run_translated(left);
+                    n += (left - self.j.left) as u32;
+                } else { while n < budget && !self.att && self.cyc < until { ok = self.exec(); if !ok { break; } n += 1; } }
                 if !ok { break; }
             }
             self.s[CYCLE] = self.cyc as u32; self.s[CYCLE + 1] = (self.cyc >> 32) as u32;
@@ -109,13 +122,21 @@ impl<const W: bool> Machine<W> {
         n
     }
 
+    /// The pending interrupts that would be taken now.
+    #[inline(always)]
+    fn deliverable(&self, pend: u32) -> u32 {
+        let (p, ms, d) = (self.s[PRIV], self.s[MSTATUS], self.s[MIDELEG]);
+        if (p < 3 || ms & MIE_ != 0) && pend & !d != 0 { pend & !d } else if p < 1 || (p == 1 && ms & SIE != 0) { pend & d } else { 0 }
+    }
+    /// After an instruction that set `att`: true if run() would only go on, with `until` as it was when `cmp` was the timer.
+    pub fn settled(&mut self, cmp: u64) -> bool {
+        self.att = self.s[HALT] != 0 || self.s[WFI] != 0 || self.cmp != cmp || self.deliverable(self.s[MIP] & self.s[MIE]) != 0;
+        !self.att
+    }
+    pub fn timer(&self) -> u64 { self.cmp }
     #[cold]
     fn interrupt(&mut self, pend: u32) -> bool {
-        let (p, ms, d) = (self.s[PRIV], self.s[MSTATUS], self.s[MIDELEG]);
-        let mut c = 0;
-        if p < 3 || ms & MIE_ != 0 { c |= pend & !d; }
-        if c == 0 && (p < 1 || (p == 1 && ms & SIE != 0)) { c = pend & d; }
-        if c == 0 { return false; }
+        let c = self.deliverable(pend);
         for i in [11, 3, 7, 9, 1, 5] { if c >> i & 1 != 0 { self.trap(1 << 31 | i, 0); return true; } }
         false
     }
@@ -201,10 +222,10 @@ impl<const W: bool> Machine<W> {
     }
     /// RAM byte offset of `va` if it is in RAM; otherwise None with `pa` for a device (or an exception raised).
     #[inline(always)]
-    fn xlate(&mut self, va: u32, acc: usize) -> Result<u32, u32> {
-        let tag = va >> 12 | if acc == FETCH { self.ctx_f } else { self.ctx_d };
+    pub fn xlate(&mut self, va: u32, acc: usize) -> Result<u32, u32> {
+        let tag = va & !0xfff | if acc == FETCH { self.ctx_f } else { self.ctx_d };
         let e = self.tlb[acc][(va >> 12) as usize & (TLBN - 1)];
-        if e.tag == tag { return Ok(e.off | (va & 0xfff)); }
+        if e.tag == tag { return Ok(va.wrapping_add(e.add)); }
         self.xlate_slow(va, acc, tag)
     }
     #[cold]
@@ -217,9 +238,13 @@ impl<const W: bool> Machine<W> {
         let pg = (off >> 12) as usize;
         if acc == STORE {
             self.dirty[pg] = true;
-            if self.is_pt[pg] { self.flush(); return Ok(off); }
+            // A page table entry that was not valid is in no TLB: filling it needs no flush. The page stays out of the store TLB.
+            if self.is_pt[pg] { if self.ram[(off >> 2) as usize] & 1 == 0 { return Ok(off); } self.flush(); }
+            // Stores to translated code and to the word that halts the machine always come through here.
+            let code = match &mut self.jit { Some(j) => j.store(off, &mut self.j), None => false };
+            if code || (self.s[TOHOST] != 0 && self.s[TOHOST].wrapping_sub(M_RAM) >> 12 == pg as u32) { return Ok(off); }
         }
-        self.tlb[acc][(va >> 12) as usize & (TLBN - 1)] = T { tag, off: off & !0xfff };
+        self.tlb[acc][(va >> 12) as usize & (TLBN - 1)] = T { tag, add: off.wrapping_sub(va) };
         Ok(off)
     }
     #[inline(always)]
@@ -434,13 +459,13 @@ impl<const W: bool> Machine<W> {
             0x104 => s[MIE] = (s[MIE] & !s[MIDELEG]) | (v & s[MIDELEG]), 0x105 => s[STVEC] = v & !2, 0x106 => s[SCOUNTEREN] = v,
             0x140 => s[SSCRATCH] = v, 0x141 => s[SEPC] = v & !3, 0x142 => s[SCAUSE] = v, 0x143 => s[STVAL] = v,
             0x144 => s[MIP] = (s[MIP] & !(s[MIDELEG] & 2)) | (v & s[MIDELEG] & 2),
-            0x180 => { s[SATP] = v & 0x803f_ffff; self.flush(); self.rectx() }
+            0x180 => { let v = v & 0x803f_ffff; if v != s[SATP] { s[SATP] = v; self.flush(); self.rectx() } }
             0x300 => { let mut w = MSTATUS_W; if v >> 11 & 3 == 2 { w &= !MPP; } s[MSTATUS] = (s[MSTATUS] & !w) | (v & w); self.rectx() }
             0x302 => s[MEDELEG] = v & 0xb3ff, 0x303 => s[MIDELEG] = v & 0x222, 0x304 => s[MIE] = v & 0xaaa, 0x305 => s[MTVEC] = v & !2, 0x306 => s[MCOUNTEREN] = v,
             0x340 => s[MSCRATCH] = v, 0x341 => s[MEPC] = v & !3, 0x342 => s[MCAUSE] = v, 0x343 => s[MTVAL] = v,
             0x344 => { let m = if s[FLAGS] & F_SBI != 0 { 2 } else { 0x22 }; s[MIP] = (s[MIP] & !m) | (v & m) }
             0x3a0 => s[PMPCFG0] = v, 0x3b0 => s[PMPADDR0] = v,
-            0xb00 => self.cyc = lo(self.cyc), 0xb80 => self.cyc = hi(self.cyc),
+            0xb00 => { self.cyc = lo(self.cyc); self.j.clock = true } 0xb80 => { self.cyc = hi(self.cyc); self.j.clock = true }
             0xb02 => { self.ins = lo(self.ins); return true } 0xb82 => { self.ins = hi(self.ins); return true }
             _ => {}
         }
@@ -448,8 +473,13 @@ impl<const W: bool> Machine<W> {
     }
 
     // ---- execute
+    /// Steps done by translated code since the last call: `left` counts down.
+    pub fn sync(&mut self, left: u64) {
+        let d = self.j.left - left;
+        self.cyc = self.cyc.wrapping_add(d); self.ins = self.ins.wrapping_add(d); self.j.left = left;
+    }
     #[inline(always)]
-    fn exec(&mut self) -> bool {
+    pub fn exec(&mut self) -> bool {
         let pc = self.s[PC];
         self.exc = NOEXC;
         let inst = match self.xlate(pc, FETCH) {
