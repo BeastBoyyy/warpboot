@@ -147,6 +147,9 @@ impl M {
     }
 }
 
+/// The start of the block being translated: `top` is where its loop starts; `fixed`: its registers stay in place all through.
+struct Head { pc: u32, top: usize, fixed: bool, max_at: std::cell::RefCell<Vec<usize>> }
+
 impl Jit {
     fn new() -> Self {
         let mut j = Jit { code: unsafe { memory::alloc(CODE) }, pos: 0, cold: COLD, first: 0, start: 0, miss: 0, leave: 0, blocks: HashMap::default(), pages: HashMap::default(), paths: vec![Path { pc: 0, ctx: 0, code: std::ptr::null() }; PATHS], seen: vec![0; 1 << 16], drops: HashMap::default() };
@@ -259,11 +262,12 @@ impl Jit {
         self.rm(0, &[0xff], 4, RCX, 8);                                    // jmp [rcx + 8]
     }
     /// Leaves the block after `k` steps for guest address `to`.
-    fn exit(&mut self, r: &Regs, to: u32, k: u32, head: (u32, usize)) {
+    fn exit(&mut self, r: &Regs, to: u32, k: u32, head: &Head) {
+        if to == head.pc && head.fixed { self.again(r, k, head); return; }
         self.write_back(r);
         if k > 0 { self.ri(1, 5, R15, k); }
-        if to == head.0 { self.jump_to(0xe9, head.1); }
-        else if (to ^ head.0) >> 12 == 0 {
+        if to == head.pc { self.jump_to(0xe9, head.top); }
+        else if (to ^ head.pc) >> 12 == 0 {
             // Made direct by Machine::block once the target is known.
             let site = self.jump(0xe9);
             let here = self.pos;
@@ -273,6 +277,43 @@ impl Jit {
             let miss = self.miss;
             self.jump_to(0xe9, miss);
         } else { self.movi(RAX, to); self.dispatch(); }
+    }
+    /// The back edge of a loop whose registers all have their fixed place.
+    fn again(&mut self, r: &Regs, k: u32, head: &Head) {
+        self.ri(1, 5, R15, k);
+        self.ri(1, 7, R15, 0x7fff_ffff);
+        head.max_at.borrow_mut().push(self.pos - 4);
+        self.jump_to(0x83, head.top);
+        self.write_back(r);
+        self.movi(RAX, head.pc);
+        let miss = self.miss;
+        self.jump_to(0xe9, miss);
+    }
+    /// The guest registers that the block at `head` uses and writes (bit masks) if it jumps back to its own start.
+    fn loop_registers(ram: &[u32], head: u32, off: u32) -> Option<(u32, u32)> {
+        let (mut pc, mut k, mut used, mut written, mut loops) = (head, 0, 0u32, 0u32, false);
+        while k < MAX && (pc ^ head) >> 12 == 0 {
+            let i = ram[((off & !0xfff) >> 2 | pc >> 2 & 1023) as usize];
+            let (op, rd) = (i & 0x7f, i >> 7 & 31);
+            used |= 1 << (i >> 15 & 31) | 1 << (i >> 20 & 31);           // more than it reads in some formats: harmless
+            if op != 0x63 && op != 0x23 { written |= 1 << rd; }
+            k += 1;
+            match op {
+                0x63 => { let to = pc.wrapping_add(((i as i32 >> 19) as u32 & 0xffff_f000) | (i << 4 & 0x800) | (i >> 20 & 0x7e0) | (i >> 7 & 0x1e)); if to == head { loops = true; } }
+                0x6f => {
+                    let to = pc.wrapping_add(((i as i32 >> 11) as u32 & 0xfff0_0000) | (i & 0xff000) | (i >> 9 & 0x800) | (i >> 20 & 0x7fe));
+                    if to == head { loops = true; }
+                    if (to ^ head) >> 12 == 0 && to != head && to & 3 == 0 && k < MAX / 2 { pc = to; continue; }
+                    break;
+                }
+                0x67 => break,
+                0x73 if i >> 12 & 7 == 0 => break,
+                _ => {}
+            }
+            pc = pc.wrapping_add(4);
+        }
+        let (used, written) = ((used | written) & !1, written & !1);
+        (loops && used.count_ones() <= 9).then_some((used, written))
     }
     /// eax = guest address. Leaves the RAM offset in edx, or goes to the slow path; returns that jump.
     fn tlb(&mut self, acc: usize, size: u32, ctx: u32) -> usize {
@@ -297,13 +338,20 @@ impl Jit {
         let mut r = Regs { of: [NONE; 32], guest: [NONE; 9], used: [0; 9], dirty: 0, clock: 0 };
         let mut cold = vec![];
         self.ri(1, 7, R15, 0x7fff_ffff);
-        let max_at = self.pos - 4;
+        let mut at = Head { pc: head, top: start, fixed: false, max_at: vec![self.pos - 4].into() };
         let bail = self.jump(0x82);
-        let (mut pc, mut k, mut stored) = (head, 0u32, false);
+        if let Some((used, written)) = Self::loop_registers(ram, head, off) {
+            // All registers are loaded here and stay in place; what the loop writes counts as changed from the start.
+            for g in 1..32 { if used >> g & 1 != 0 { self.take(&mut r, g, [0; 2], true); } }
+            r.dirty = written;
+            at.top = self.pos;
+            at.fixed = true;
+        }
+        let (mut pc, mut k, user) = (head, 0u32, ctx_f & 0x90 == 0);
         let mut words = [0u64; 16];
         // Every arm either falls out of the match (go on behind the instruction) or breaks (the block ends).
         loop {
-            if k >= MAX || (pc ^ head) >> 12 != 0 { self.exit(&r, pc, k, (head, start)); break; }
+            if k >= MAX || (pc ^ head) >> 12 != 0 { self.exit(&r, pc, k, &at); break; }
             let w = pc >> 2 & 1023;
             words[(w >> 6) as usize] |= 1 << (w & 63);
             let i = ram[((off & !0xfff) >> 2 | w) as usize];
@@ -318,7 +366,7 @@ impl Jit {
                         if rd != 0 { let d = self.dst(&mut r, rd, [0; 2]); self.movi(d, next); }
                         k += 1;
                         if (to ^ head) >> 12 == 0 && to != head && k < MAX / 2 { pc = to; continue; }
-                        self.exit(&r, to, k, (head, start));
+                        self.exit(&r, to, k, &at);
                         break;
                     }
                 }
@@ -341,8 +389,15 @@ impl Jit {
                     if to & 3 != 0 { known = false; } else {
                         let ha = self.src(&mut r, a, RAX, b);
                         if b == 0 { self.rr(0, &[0x85], ha, ha); } else { let hb = self.src(&mut r, b, RCX, a); self.rr(0, &[0x3b], ha, hb); }
-                        let from = self.jump(0x80 | [4, 5, 0, 0, 12, 13, 2, 3][f3 as usize]);
-                        cold.push(Cold::Exit { from, regs: r, to, k: k + 1 });
+                        let cc = 0x80 | [4, 5, 0, 0, 12, 13, 2, 3][f3 as usize];
+                        if to == head && at.fixed {
+                            let past = self.jump(cc ^ 1);
+                            self.again(&r, k + 1, &at);
+                            let here = self.pos; self.patch(past, here);
+                        } else {
+                            let from = self.jump(cc);
+                            cold.push(Cold::Exit { from, regs: r, to, k: k + 1 });
+                        }
                     }
                 }
                 0x03 if !matches!(f3, 3 | 6 | 7) => {
@@ -367,8 +422,7 @@ impl Jit {
                     if imm != 0 { self.ri(0, 0, RAX, imm); }
                     let from = self.tlb(STORE, 1 << f3, ctx_d);
                     if b == 0 { self.movi(RCX, 0); }
-                    match f3 { 0 => self.ram(&[0x88], hb, true), 1 => { self.b(0x66); self.ram(&[0x89], hb, false) } _ => self.ram(&[0x89], hb, false) }
-                    if !stored { self.rm(0, &[0xc6], 0, RBX, at!(ll_dirty)); self.b(1); stored = true; }
+                    self.ram_store(f3, hb, user);
                     cold.push(Cold::Slow { from, back: self.pos, regs: r, pc, k });
                 }
                 0x13 if !(f3 == 1 && f7 != 0 || f3 == 5 && f7 & !0x20 != 0) => if rd != 0 {
@@ -439,7 +493,7 @@ impl Jit {
                     if rd != 0 { let d = self.dst(&mut r, rd, [0; 2]); self.mov(d, RAX); self.ri(0, 4, d, SSTATUS_W); }
                     self.ri(0, if f3 == 6 { 1 } else { 4 }, RAX, if f3 == 6 { SIE } else { !SIE });
                     self.rm(0, &[0x89], RAX, RBX, reg(MSTATUS as u32));
-                    if !stored { self.rm(0, &[0xc6], 0, RBX, at!(ll_dirty)); self.b(1); stored = true; }
+                    if !user { self.rm(0, &[0xc6], 0, RBX, at!(ll_dirty)); self.b(1); }
                     if f3 == 6 { if let Some(Cold::Slow { back, .. }) = cold.last_mut() { *back = self.pos; } }
                 }
                 0x2f if f3 == 2 && (matches!(i >> 27, 0 | 1 | 4 | 8 | 12 | 3) || i >> 27 == 2 && b == 0) => {
@@ -475,8 +529,7 @@ impl Jit {
                         _ => {
                             self.ram(&[0x8b], RAX, false);
                             match kind { 0 => self.rr(0, &[0x03], RCX, RAX), 4 => self.rr(0, &[0x33], RCX, RAX), 8 => self.rr(0, &[0x0b], RCX, RAX), 12 => self.rr(0, &[0x23], RCX, RAX), _ => {} }
-                            self.ram(&[0x89], RCX, false);
-                            if !stored { self.rm(0, &[0xc6], 0, RBX, at!(ll_dirty)); self.b(1); stored = true; }
+                            self.ram_store(2, RCX, user);
                         }
                     }
                     if rd != 0 { self.mov(d, RAX); r.dirty |= 1 << rd; }
@@ -487,7 +540,7 @@ impl Jit {
             if !known {
                 // The rest, inline: also ends the block if it always leaves it (jumps, ECALL and the like, CSR writes).
                 self.call_slow(&r, pc, k);
-                if op == 0x63 || op == 0x6f || op == 0x67 || (op == 0x73 && f3 == 0) { self.exit(&Regs { dirty: 0, ..r }, next, k + 1, (head, start)); k += 1; break; }
+                if op == 0x63 || op == 0x6f || op == 0x67 || (op == 0x73 && f3 == 0) { self.exit(&Regs { dirty: 0, ..r }, next, k + 1, &at); k += 1; break; }
                 self.reload(&r);
                 r.dirty = 0;
             }
@@ -502,7 +555,7 @@ impl Jit {
                     self.call_slow(&regs, pc, k);
                     if back == 0 { let l = self.leave; self.jump_to(0xe9, l); } else { self.reload(&regs); self.jump_to(0xe9, back); }
                 }
-                Cold::Exit { from, regs, to, k } => { self.patch(from, here); self.exit(&regs, to, k, (head, start)); }
+                Cold::Exit { from, regs, to, k } => { self.patch(from, here); self.exit(&regs, to, k, &at); }
             }
         }
         let here = self.pos;
@@ -510,11 +563,22 @@ impl Jit {
         self.movi(RAX, head);
         let miss = self.miss;
         self.jump_to(0xe9, miss);
-        unsafe { (self.code.add(max_at) as *mut u32).write_unaligned(k); }
+        for at in at.max_at.take() { unsafe { (self.code.add(at) as *mut u32).write_unaligned(k); } }
         let p = self.pages.entry(off >> 12).or_default();
         for (a, b) in p.words.iter_mut().zip(words) { *a |= b; }
         self.cold = std::mem::replace(&mut self.pos, hot);
         start as u32
+    }
+    /// Stores `h` at RAM offset edx. The loop detector (Machine::nested_trap) must know whether that changed anything, except
+    /// in user mode: returning there has already told it that something did.
+    fn ram_store(&mut self, size: u32, h: u8, user: bool) {
+        let op = |j: &mut Self, op: u8| { if size == 1 { j.b(0x66); } j.ram(&[if size == 0 { op } else { op | 1 }], h, size == 0); };
+        if user { op(self, 0x88); return; }
+        op(self, 0x38);
+        let same = self.jump(0x84);
+        op(self, 0x88);
+        self.rm(0, &[0xc6], 0, RBX, at!(ll_dirty)); self.b(1);
+        let here = self.pos; self.patch(same, here);
     }
     /// d = condition
     fn set(&mut self, cc: u8, d: u8) { self.bytes(&[0x0f, 0x90 | cc, 0xc0, 0x0f, 0xb6, 0xc0]); self.mov(d, RAX); }

@@ -128,7 +128,7 @@ fn tick() {
 }
 
 // CAMPAIGN: a kernel whose trap handler itself faults, with interrupts off, usually does so forever. If the registers
-// and CSRs are the same as at an earlier such trap and nothing in between stored, read a device or clock, or
+// and CSRs are the same as at an earlier such trap and nothing in between changed memory, read a device or clock, or
 // touched a CSR that matters (LL_DIRTY), every later step repeats: the machine is halted instead of simulated.
 // The earlier trap is re-chosen at the 1st, 2nd, 4th, 8th ... one, so loops of any length are found.
 var<private> LL_N: u32;
@@ -216,7 +216,6 @@ fn ram_rd(off: u32) -> u32 { return ram[ram_index(off)]; }
 
 // Copy-on-write store: the first store that changes a shared base page copies it into a pool page.
 fn ram_wr(off: u32, w: u32) {
-  LL_DIRTY = true;
   let pg = off >> 12u;
   if ((PTF[(pg >> 5u) & 15u] & (1u << (pg & 31u))) != 0u) { tlb_flush(); }
   var i = ram_index(off);
@@ -246,6 +245,7 @@ fn ram_wr(off: u32, w: u32) {
     pmap[s_PMAP_BASE + (off >> 12u)] = k + 1u;
     i = dst + ((off >> 2u) & 1023u);
   }
+  if (ram[i] != w) { LL_DIRTY = true; }
   ram[i] = w;
 }
 
@@ -724,7 +724,7 @@ fn exec() -> bool {
         let sh = (va & 3u) << 3u;
         let mask = 0xffffffffu >> (32u - 8u * size);
         let w = ram[i];
-        if (is_st) { LL_DIRTY = true; ram[i] = (w & ~(mask << sh)) | ((b & mask) << sh); }
+        if (is_st) { let to = (w & ~(mask << sh)) | ((b & mask) << sh); if (to != w) { LL_DIRTY = true; ram[i] = to; } }
         else {
           v = (w >> sh) & mask;
           if (f3 < 2u && ((v >> (8u * size - 1u)) & 1u) != 0u) { v |= ~mask; }
@@ -885,7 +885,7 @@ fn exec_slow(pc: u32, inst: u32) -> bool {
             let m = ram_rd(off);
             if (f5 == 0x03u) {
               let ok = s_RES_VALID == 1u && s_RES_ADDR == pa;
-              if (ok) { ram_wr(off, b); }
+              if (ok) { LL_DIRTY = true; ram_wr(off, b); }
               s_RES_VALID = 0u;
               v = select(1u, 0u, ok);
             } else {

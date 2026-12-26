@@ -68,7 +68,6 @@ function emit(t: Trace, id: number): string {
     if (op !== 0x63 && !store && op !== 0x0f) version[rd]++;
   });
   const ready = new Map<string, string>();
-  let stored = false;
 
   t.body.forEach((site, n) => {
     const { pc, word: i } = site, op = i & 127, rd = i >>> 7 & 31, f3 = i >>> 12 & 7, ra = i >>> 15 & 31, rb = i >>> 20 & 31, f7 = i >>> 25;
@@ -97,11 +96,11 @@ function emit(t: Trace, id: number): string {
         // byte offset in the page, and the page's place in `ram`
         o += `let ${page}o = ${page}a & 4095u;\n` + (p.load ? `let ${page}r = TB[${page}l];\n` : '') + (p.store ? `let ${page}w = TB[${page}s];\n` : '');
       }
-      const at = off === p.lo ? `${page}o` : `(${page}o + ${u(off - p.lo)})`, ix = `[${page}${store ? 'w' : 'r'} + (${at} >> 2u)]`, w = f3 & 3;
+      const at = off === p.lo ? `${page}o` : `(${page}o + ${u(off - p.lo)})`, ix = `[${page}r + (${at} >> 2u)]`, w = f3 & 3;
       if (store) {
-        if (!stored) { o += 'LL_DIRTY = true;\n'; stored = true; }
-        if (w === 2) o += `ram${ix} = ${b};\n`;
-        else { const q = `q${names++}`; o += `let ${q} = ${page}w + (${at} >> 2u); ram[${q}] = insertBits(ram[${q}], ${b}, (${at} & 3u) * 8u, ${8 << w}u);\n`; }
+        // The loop detector must know whether a store changed anything; in user mode it already assumes that.
+        const q = `q${names++}`, to = w === 2 ? b : `insertBits(ram[${q}], ${b}, (${at} & 3u) * 8u, ${8 << w}u)`;
+        o += `let ${q} = ${page}w + (${at} >> 2u);\n` + (t.head.pc >>> 31 ? `if (ram[${q}] != ${to}) { LL_DIRTY = true; ram[${q}] = ${to}; }\n` : `ram[${q}] = ${to};\n`);
       } else if (w === 2) set(rd, `ram${ix}`);
       else set(rd, f3 & 4 ? `extractBits(ram${ix}, (${at} & 3u) * 8u, ${8 << w}u)` : `bitcast<u32>(extractBits(bitcast<i32>(ram${ix}), (${at} & 3u) * 8u, ${8 << w}u))`);
     } else if (op === 0x63) {

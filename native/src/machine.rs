@@ -11,7 +11,7 @@ pub const HALT: usize = 60; pub const WFI: usize = 61; pub const FLAGS: usize = 
 pub const UART_IER: usize = 64; pub const UART_LCR: usize = 65; pub const UART_MCR: usize = 66; pub const UART_SCR: usize = 67; pub const UART_DLL: usize = 68;
 pub const UART_DLM: usize = 69; pub const UART_FCR: usize = 70; pub const EXTRA: usize = 71;
 pub const PLIC_PRIO: usize = 72; pub const PLIC_EN0: usize = 73; pub const PLIC_EN1: usize = 74; pub const PLIC_TH0: usize = 75; pub const PLIC_TH1: usize = 76;
-pub const PLIC_CLAIMED: usize = 77; pub const RAM_SIZE: usize = 78; pub const RAM_BASE: usize = 79; pub const IO_BASE: usize = 80;
+pub const PLIC_CLAIMED: usize = 77; pub const RAM_BASE: usize = 79; pub const IO_BASE: usize = 80;
 pub const PMPCFG0: usize = 81; pub const PMPADDR0: usize = 82; pub const LAST_STEPS: usize = 83; pub const PMAP_BASE: usize = 84; pub const TXH: usize = 85; pub const RXT: usize = 86;
 pub const WORDS: usize = 96;
 pub const TX_HEAD: usize = 0; pub const TX_TAIL: usize = 1; pub const RX_HEAD: usize = 2; pub const RX_TAIL: usize = 3; pub const DATA: usize = 4;
@@ -267,13 +267,13 @@ impl<const W: bool> Machine<W> {
         if va & (size - 1) != 0 { for i in 0..size { if self.exc != NOEXC { return; } self.store1(va.wrapping_add(i), v >> (8 * i)); } return; }
         match self.xlate(va, STORE) {
             Ok(o) => {
-                self.ll_dirty = true;
                 self.touch(o, size == 4);
                 let w = if size == 4 { v } else {
                     let sh = (o & 3) * 8; let m = (if size == 1 { 0xff } else { 0xffff }) << sh;
                     (self.rw(o) & !m) | (v << sh & m)
                 };
                 debug_assert!(o < self.ram_size);
+                if self.rw(o) != w { self.ll_dirty = true; }
                 // SAFETY: as in rw().
                 unsafe { *self.ram.get_unchecked_mut((o >> 2) as usize) = w; }
                 if o.wrapping_add(M_RAM) == self.s[TOHOST] && v != 0 { self.s[HALT] = v; self.att = true; }
@@ -623,11 +623,11 @@ impl<const W: bool> Machine<W> {
             self.s[RES_VALID] = 0;
             return !ok as u32;
         }
-        self.ll_dirty = true;
-        self.ram[i] = match f5 {
+        let n = match f5 {
             1 => b, 0 => m.wrapping_add(b), 4 => m ^ b, 0xc => m & b, 8 => m | b,
             0x10 => (m as i32).min(b as i32) as u32, 0x14 => (m as i32).max(b as i32) as u32, 0x18 => m.min(b), _ => m.max(b),
         };
+        if n != m { self.ll_dirty = true; self.ram[i] = n; }
         m
     }
 }
