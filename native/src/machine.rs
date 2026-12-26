@@ -1,7 +1,7 @@
 // Native port of ref/machine.ts (same flat state layout, same step semantics, bit for bit), made fast with
 // software TLBs and a translator to x86-64 (jit.rs). It is the fair CPU baseline for the GPU and a fast oracle. The TLBs are
 // invisible to the guest: any store to a page that page-table entries were read from, and any satp write, drops them.
-use crate::jit;
+use crate::{defect::*, jit};
 pub const PC: usize = 32; pub const PRIV: usize = 33; pub const MSTATUS: usize = 34; pub const MEDELEG: usize = 35; pub const MIDELEG: usize = 36;
 pub const MIE: usize = 37; pub const MIP: usize = 38; pub const MTVEC: usize = 39; pub const MSCRATCH: usize = 40; pub const MEPC: usize = 41;
 pub const MCAUSE: usize = 42; pub const MTVAL: usize = 43; pub const STVEC: usize = 44; pub const SSCRATCH: usize = 45; pub const SEPC: usize = 46;
@@ -145,7 +145,7 @@ impl<const W: bool> Machine<W> {
                 let until = if self.cyc >= self.cmp { u64::MAX } else { self.cmp };
                 self.att = false;
                 let mut ok = true;
-                if !self.interpret {
+                if !self.interpret && self.s[DEFECT] == 0 {
                     let left = ((budget - n) as u64).min(until - self.cyc);
                     // SAFETY: `interpret` is always set if W, so this is a Machine<false>.
                     ok = unsafe { &mut *(self as *mut Self as *mut Machine<false>) }.run_translated(left);
@@ -611,6 +611,9 @@ impl<const W: bool> Machine<W> {
             _ => self.raise(2, inst),
         }
         if self.exc != NOEXC { self.trap(self.exc, self.tval); self.cyc = self.cyc.wrapping_add(1); return true; }
+        if self.s[DEFECT] != 0 && inst & 0x5f == 0x13 && (self.s[DEFECT_SATP] == 0 || self.s[PRIV] == 0 && self.s[SATP] == self.s[DEFECT_SATP]) {
+            v = defective(self.s[DEFECT], inst, a, if inst & 0x20 != 0 { b } else { (inst as i32 >> 20) as u32 }, v);
+        }
         if wr && rd != 0 { self.s[rd] = v; }
         self.s[PC] = npc;
         if !insw { self.ins = self.ins.wrapping_add(1); }

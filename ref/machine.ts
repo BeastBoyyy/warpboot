@@ -2,6 +2,7 @@
 // CLINT, PLIC-lite, 8250 UART, optional built-in SBI. It operates on the same flat state / IO layout as the
 // WGSL core (ref/layout.ts) and is the oracle for differential testing, so clarity beats cleverness here.
 import { expand } from './compressed.ts';
+import { DEFECT, DEFECT_SATP, defective } from './defect.ts';
 import { S, IO, MAP, F_SBI, F_RVC, TX_BYTES, RX_BYTES, IO_WORDS, MISA, UART_IRQ } from './layout.ts';
 
 const MS_SIE = 1 << 1, MS_MIE = 1 << 3, MS_SPIE = 1 << 5, MS_MPIE = 1 << 7, MS_SPP = 1 << 8;
@@ -687,6 +688,8 @@ export class Machine {
     }
 
     if (this.exc >= 0) { this.trap(this.exc, this.tval); this.tick(); return true; }
+    if (s[DEFECT] !== 0 && (op === 0x13 || op === 0x33) && (s[DEFECT_SATP] === 0 || (s[S.PRIV] === 0 && s[S.SATP] === s[DEFECT_SATP])))
+      v = defective(s[DEFECT], inst, a, op === 0x33 ? b : inst >> 20, v >>> 0);
     if (wr && rd !== 0) s[rd] = v;
     s[S.PC] = npc;
     if (!instretWritten) { s[S.INSTRET_LO] = s[S.INSTRET_LO] + 1; if (s[S.INSTRET_LO] === 0) s[S.INSTRET_HI]++; }

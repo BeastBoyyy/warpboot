@@ -8,9 +8,11 @@
 //   prune    <golden.bin> <faults.bin> <out.bin>      exact def/use pruning: when is each flipped bit first read?
 //   session  <machine.bin>                            machines for a program to use: run commands, snapshot, fork (session.rs)
 // Files are little-endian u32 words. machines.bin: "WBM1", count, ramWords, then per machine: state, IO, RAM.
+mod defect;
 mod jit;
 mod machine;
 mod session;
+use defect::*;
 use machine::*;
 use std::sync::{atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed}, Condvar, Mutex};
 use std::time::Instant;
@@ -93,7 +95,7 @@ impl Campaign {
         let f = rd(faults);
         let mut order: Vec<usize> = (0..f.len() / 3).collect();
         order.sort_by_key(|&i| f[i * 3]);
-        Campaign { g, f, order, limit: limit.parse().unwrap(), early, gold, steps: AtomicU64::new(0) }  // faults: step, target (0..31 register, 32 pc, 64+n RAM word n), xor mask
+        Campaign { g, f, order, limit: limit.parse().unwrap(), early, gold, steps: AtomicU64::new(0) }  // faults: step, target (0..31 register, 32 pc, 33 and 34 see defect.rs, 64+n RAM word n), xor mask
     }
     fn len(&self) -> usize { self.f.len() / 3 }
 }
@@ -122,7 +124,8 @@ impl<'a> Worker<'a> {
         m.io.copy_from_slice(&g.io); m.io[TX_HEAD] = m.s[TXH]; m.io[RX_TAIL] = m.s[RXT];
         let mut done = m.run(at % g.c) as u64;
         let (prv, pc) = (m.s[PRIV], m.s[PC]);   // where the fault hits
-        if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); m.ram_changed((reg - 64) / PW); }
+        if reg == T_DEFECT || reg == T_DEFECT_PROCESS { m.s[DEFECT] = mask; if reg == T_DEFECT_PROCESS { m.s[DEFECT_SATP] = m.s[SATP]; } }
+        else if reg < 64 { m.s[reg] ^= mask; } else { m.ram[reg - 64] ^= mask; m.dirty[(reg - 64) / PW] = true; m.flush(); m.ram_changed((reg - 64) / PW); }
         let mut step = at;
         let mut differs = 0;  // a page that was not golden at the last checkpoint: look there first
         let (mut idle, mut ck) = (0, g.states[k][CYCLE]);
@@ -284,6 +287,27 @@ fn prune(a: &[String]) {
     println!("prune seconds={:.2}", t0.elapsed().as_secs_f64());
 }
 
+/// user <golden> <out>: when does which program run? Prints the user-mode steps of each address space (satp) and writes the
+/// spans (first step, length) of the one with the most: the program under test, without the shell and the kernel.
+fn user(a: &[String]) {
+    let g = Golden::load(&a[0]);
+    let mut m = Machine::<false>::new(g.states[0], g.io.clone(), g.base.clone());
+    m.io[TX_HEAD] = m.s[TXH]; m.io[RX_TAIL] = m.s[RXT];
+    let mut all: Vec<(u32, u32, Vec<u32>)> = vec![];  // satp, steps, spans
+    for step in 0..g.total {
+        if m.s[PRIV] == 0 {
+            let i = all.iter().position(|x| x.0 == m.s[SATP]).unwrap_or_else(|| { all.push((m.s[SATP], 0, vec![])); all.len() - 1 });
+            let (_, n, spans) = &mut all[i];
+            *n += 1;
+            let k = spans.len();
+            if k > 0 && spans[k - 2] + spans[k - 1] == step { spans[k - 1] += 1; } else { spans.extend([step, 1]); }
+        }
+        m.run(1);
+    }
+    for (satp, n, spans) in &all { println!("satp 0x{satp:08x}: {n} user steps from step {}", spans[0]); }
+    wr(&a[1], &all.iter().max_by_key(|x| x.1).expect("no user mode").2);
+}
+
 /// Moves the console output so far to `out`.
 fn drain(m: &mut Machine, out: &mut Vec<u8>) {
     while m.io[TX_TAIL] != m.io[TX_HEAD] { let p = m.io[TX_TAIL] & (TX_BYTES - 1); out.push((m.io[DATA + (p >> 2) as usize] >> ((p & 3) * 8)) as u8); m.io[TX_TAIL] = m.io[TX_TAIL].wrapping_add(1); }
@@ -355,6 +379,7 @@ fn main() {
         "campaign" => campaign(&a[1..]),
         "serve" => serve(&a[1..]),
         "prune" => prune(&a[1..]),
+        "user" => user(&a[1..]),
         "session" => session::session(&a[1..]),
         c => panic!("unknown command {c}"),
     }
